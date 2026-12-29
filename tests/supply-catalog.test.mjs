@@ -282,3 +282,98 @@ test('supply-catalog core contains zero router/function-control imports', () => 
     assert.doesNotMatch(src, /cursor-plugin-routing|function-control|route-gate|rank-plugin-candidates/);
   }
 });
+
+test('surface() maps extended declarative field_mapping keys from raw_record', async () => {
+  const commitSha = '3333333333333333333333333333333333333333';
+  const treeSha = '4444444444444444444444444444444444444444';
+  const wiring = {
+    schema_version: '2.0.0',
+    db_id: 'custom-http-db',
+    connector: { kind: 'http_api', adapter_module: './test-adapter.mjs' },
+    addressing: {
+      db_address_template: 'packages/{kind}s/{item_id}',
+      content_uri_template: 'db://custom-http-db/{db_address}',
+    },
+    capabilities: {
+      supports_install: false,
+      supports_probe: true,
+      supports_content_uri: true,
+      supports_watch: false,
+    },
+    field_mapping: {
+      item_id: '$.id',
+      kind: '$.meta.kind',
+      name: '$.title',
+      description: '$.summary',
+      source_id: '$.origin.source',
+      availability_scope: '$.meta.scope',
+      source_git_url: '$.origin.git',
+      source_commit_sha: '$.origin.sha',
+      source_subpath: '$.origin.subpath',
+      source_git_tree_sha: '$.origin.tree',
+      source_license_spdx: '$.origin.license',
+      spec: '$.payload.spec',
+      db_address: '$.loc.path',
+      content_uri: '$.loc.uri',
+      binding_state: '$.status.binding',
+      bound_at: '$.status.at',
+      dependencies: '$.deps',
+      readiness_probe: '$.probe',
+    },
+    verification_sops: [
+      {
+        sop_id: 'http-check',
+        applies_to_kinds: ['skill'],
+        description: 'Read-only health check.',
+        tool_or_method: 'GET /v1/items',
+        read_only: true,
+      },
+    ],
+  };
+
+  const adapter = {
+    describe: () => wiring,
+    listBindings: async () => [
+      {
+        db_id: 'custom-http-db',
+        raw_record: {
+          id: 'acme/skill/demo',
+          title: 'Demo Skill',
+          summary: 'Mapped declaratively via extended field_mapping.',
+          meta: { kind: 'skill', scope: 'cursor' },
+          origin: {
+            source: 'acme-src',
+            git: 'https://github.com/acme/demo.git',
+            sha: commitSha,
+            subpath: 'skills/demo',
+            tree: treeSha,
+            license: 'MIT',
+          },
+          payload: { spec: { entry_file: 'SKILL.md', self_contained: true } },
+          loc: { path: 'packages/skills/demo', uri: 'db://custom-http-db/packages/skills/demo' },
+          status: { binding: 'bound', at: '2026-12-29T08:00:00Z' },
+          deps: [],
+          probe: { probe_id: 'p1', method: 'db_integrity', target: 'acme/skill/demo', side_effect_free: true },
+        },
+      },
+    ],
+    resolveContentUri: async (addr) => `db://custom-http-db/${addr}`,
+    probe: async () => ({ probe_id: 'p1', ok: true, readiness_status: 'ready', message: 'ok', sop_id: 'http-check' }),
+    install: async () => {
+      throw new Error('Must not install during surface()');
+    },
+  };
+
+  const catalog = createSupplyCatalog({ adapter, clock: () => '2026-12-29T08:00:00Z' });
+  const surface = await catalog.surface();
+  assert.equal(surface.completeness, 'complete');
+  assert.deepEqual(validateCatalogSurface(surface).errors, []);
+  const item = surface.items[0].item;
+  assert.equal(item.source_ref.source_id, 'acme-src');
+  assert.equal(item.source_ref.git_tree_sha, treeSha);
+  assert.equal(item.source_ref.license_spdx, 'MIT');
+  assert.equal(item.availability_scope, 'cursor');
+  assert.deepEqual(item.spec, { entry_file: 'SKILL.md', self_contained: true });
+  assert.equal(item.db_binding.binding_state, 'bound');
+  assert.equal(item.db_binding.bound_at, '2026-12-29T08:00:00Z');
+});
