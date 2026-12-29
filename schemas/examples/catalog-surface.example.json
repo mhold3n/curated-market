@@ -1,0 +1,149 @@
+{
+  "schema_version": "2.0.0",
+  "catalog_id": "hhpe-curated-market",
+  "db_id": "reference-fs-manifest-db",
+  "generated_at": "2026-12-28T22:05:00Z",
+  "completeness": "partial",
+  "items": [
+    {
+      "item": {
+        "schema_version": "2.0.0",
+        "item_id": "superpowers/skill/brainstorming",
+        "kind": "skill",
+        "name": "brainstorming",
+        "description": "Explore user intent, requirements, and design before implementation.",
+        "availability_scope": "any",
+        "source_ref": {
+          "source_id": "superpowers",
+          "git_url": "https://github.com/obra/superpowers.git",
+          "commit_sha": "f268f7c953744036f0fa7e9d4b73535c04e57cb8",
+          "subpath": "skills/brainstorming",
+          "git_tree_sha": "77c3a5e93b6161e6250a59cfef341f210fd6e9b1",
+          "license_spdx": "MIT"
+        },
+        "spec": {
+          "entry_file": "SKILL.md",
+          "self_contained": false,
+          "required_files": [
+            "scripts/frame-template.html",
+            "scripts/helper.js"
+          ],
+          "host_compatibility": [
+            "any"
+          ]
+        },
+        "dependencies": [],
+        "readiness_probe": {
+          "probe_id": "probe-superpowers-brainstorming",
+          "method": "file_exists",
+          "target": "SKILL.md",
+          "expected": "readable-frontmatter",
+          "timeout_ms": 2000,
+          "sop_ref": "verify-fs-skill-integrity",
+          "side_effect_free": true
+        },
+        "routing_hints": {
+          "tags": [
+            "design",
+            "ideation"
+          ],
+          "cost_class": "light"
+        },
+        "db_binding": {
+          "db_id": "reference-fs-manifest-db",
+          "db_address": "packages/superpowers/f268f7c953744036f0fa7e9d4b73535c04e57cb8/skills/brainstorming",
+          "content_uri": "db://reference-fs-manifest-db/packages/superpowers/f268f7c953744036f0fa7e9d4b73535c04e57cb8/skills/brainstorming",
+          "bound_commit_sha": "f268f7c953744036f0fa7e9d4b73535c04e57cb8",
+          "binding_state": "bound",
+          "bound_at": "2026-12-28T22:01:00Z"
+        }
+      },
+      "readiness_status": "ready",
+      "last_checked_at": "2026-12-28T22:04:59Z",
+      "probe_summary": {
+        "probe_id": "probe-superpowers-brainstorming",
+        "ok": true,
+        "message": "DB binding verified and SKILL.md readable.",
+        "sop_id": "verify-fs-skill-integrity",
+        "duration_ms": 4
+      }
+    },
+    {
+      "item": {
+        "schema_version": "2.0.0",
+        "item_id": "serena/mcp/serena-mcp",
+        "kind": "mcp",
+        "name": "serena-mcp",
+        "description": "MCP server exposing Serena semantic code navigation and editing tools.",
+        "availability_scope": "any",
+        "source_ref": {
+          "source_id": "serena",
+          "git_url": "https://github.com/oraios/serena.git",
+          "commit_sha": "0000000000000000000000000000000000000001",
+          "subpath": "."
+        },
+        "spec": {
+          "transport": "stdio",
+          "launch_command": "serena",
+          "launch_args": [
+            "start-mcp-server"
+          ],
+          "auth_requirement": {
+            "scheme": "none",
+            "required": false
+          }
+        },
+        "dependencies": [
+          {
+            "dep_kind": "catalog_item",
+            "coordinate": "serena/runtime/serena-runtime",
+            "optional": false
+          }
+        ],
+        "readiness_probe": {
+          "probe_id": "probe-serena-mcp-init",
+          "method": "mcp_initialize",
+          "target": "serena-mcp",
+          "timeout_ms": 8000,
+          "sop_ref": "verify-mcp-handshake",
+          "side_effect_free": true
+        },
+        "db_binding": {
+          "db_id": "reference-fs-manifest-db",
+          "db_address": "packages/serena/0000000000000000000000000000000000000001/mcp",
+          "bound_commit_sha": "0000000000000000000000000000000000000001",
+          "binding_state": "missing"
+        }
+      },
+      "readiness_status": "missing",
+      "last_checked_at": "2026-12-28T22:04:59Z",
+      "probe_summary": {
+        "probe_id": "probe-serena-mcp-init",
+        "ok": false,
+        "message": "Item is not materialized in active DB at db_address.",
+        "sop_id": "verify-mcp-handshake",
+        "duration_ms": 2
+      }
+    }
+  ],
+  "user_action_flags": [
+    {
+      "flag_code": "needs_install",
+      "severity": "blocking",
+      "item_id": "serena/mcp/serena-mcp",
+      "source_git_url": "https://github.com/oraios/serena.git",
+      "db_address": "packages/serena/0000000000000000000000000000000000000001/mcp",
+      "message": "serena/mcp/serena-mcp is whitelisted but not downloaded/bound in reference-fs-manifest-db.",
+      "remediation_action": "Run onboarding for https://github.com/oraios/serena.git (runtime will not auto-install).",
+      "sop_ref": "verify-mcp-handshake"
+    }
+  ],
+  "diagnostics": [
+    {
+      "level": "warn",
+      "code": "READINESS_FAILED",
+      "message": "1 of 2 surfaced items failed readiness verification.",
+      "subject": "serena/mcp/serena-mcp"
+    }
+  ]
+}

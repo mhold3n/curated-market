@@ -1,0 +1,73 @@
+{
+  "schema_version": "2.0.0",
+  "db_id": "reference-fs-manifest-db",
+  "display_name": "Default Reference Filesystem DB (Example Wiring Only — Not Market Deliverable)",
+  "is_reference_example": true,
+  "connector": {
+    "kind": "filesystem_manifest",
+    "adapter_module": "./adapters/reference-fs-manifest-adapter.mjs",
+    "connection_ref": "CURATED_MARKET_DB_ROOT",
+    "options": {
+      "manifest_file": "items-index.json",
+      "packages_dir": "packages"
+    }
+  },
+  "addressing": {
+    "db_address_template": "packages/{source_id}/{commit_sha}/{subpath}",
+    "content_uri_template": "db://reference-fs-manifest-db/{db_address}"
+  },
+  "capabilities": {
+    "supports_install": true,
+    "supports_probe": true,
+    "supports_content_uri": true,
+    "supports_watch": false
+  },
+  "field_mapping": {
+    "item_id": "$.id",
+    "kind": "$.kind",
+    "name": "$.name",
+    "description": "$.description",
+    "source_git_url": "$.provenance.git_url",
+    "source_commit_sha": "$.provenance.commit_sha",
+    "source_subpath": "$.provenance.subpath",
+    "db_address": "$.storage.address",
+    "content_uri": "$.storage.uri",
+    "content_digest": "$.storage.sha256",
+    "dependencies": "$.dependencies",
+    "readiness_probe": "$.probe",
+    "routing_hints": "$.hints"
+  },
+  "verification_sops": [
+    {
+      "sop_id": "verify-fs-skill-integrity",
+      "applies_to_kinds": [
+        "skill"
+      ],
+      "description": "Confirm db_address exists inside active DB root and SKILL.md entry file is readable with matching digest.",
+      "tool_or_method": "fs-integrity-check",
+      "read_only": true,
+      "remediation_hint": "Re-run onboarding for source_git_url to materialize the missing commit snapshot."
+    },
+    {
+      "sop_id": "verify-runtime-semver",
+      "applies_to_kinds": [
+        "runtime"
+      ],
+      "description": "Check binary discovery and run read-only --version probe against version_requirement.",
+      "tool_or_method": "command-version-probe",
+      "read_only": true,
+      "remediation_hint": "Install the required runtime version via provisioning_hint or re-run onboarding."
+    },
+    {
+      "sop_id": "verify-mcp-handshake",
+      "applies_to_kinds": [
+        "mcp",
+        "proxy"
+      ],
+      "description": "Verify DB entry exists and perform read-only initialize/health probe without mutating state.",
+      "tool_or_method": "mcp-initialize-probe",
+      "read_only": true,
+      "remediation_hint": "Confirm runtime dependency is installed and logical auth credential reference is configured."
+    }
+  ]
+}

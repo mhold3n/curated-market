@@ -1,0 +1,602 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mhold3n/curated-market/schemas/catalog-item.schema.json",
+  "title": "Curated Market v2 — Specialized Catalog Item",
+  "description": "Inner machine-derived typed item record produced by inspecting a whitelisted .git source. Non-git coordinates (npm:, uv:, oci:, remote endpoints) live in dependencies[] under parent .git provenance. No raw secrets allowed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "item_id",
+    "kind",
+    "name",
+    "description",
+    "source_ref",
+    "spec",
+    "dependencies",
+    "readiness_probe",
+    "db_binding"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "2.0.0"
+    },
+    "item_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{1,63}/(skill|mcp|runtime|proxy)/[a-z0-9][a-z0-9._-]{0,127}$",
+      "description": "Canonical identity: <source_id>/<kind>/<slug>."
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "skill",
+        "mcp",
+        "runtime",
+        "proxy"
+      ]
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "availability_scope": {
+      "type": "string",
+      "enum": [
+        "any",
+        "codex",
+        "cursor",
+        "claude",
+        "opencode",
+        "t3",
+        "openhands",
+        "custom"
+      ],
+      "default": "any",
+      "description": "Advisory compatibility hint describing whether the item is portable (any) or host-specific. Not a routing decision."
+    },
+    "source_ref": {
+      "$ref": "#/$defs/source_ref"
+    },
+    "spec": {
+      "description": "Kind-specific specialized metadata derived from the .git source."
+    },
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/dependency"
+      }
+    },
+    "readiness_probe": {
+      "$ref": "#/$defs/readiness_probe"
+    },
+    "routing_hints": {
+      "$ref": "#/$defs/routing_hints"
+    },
+    "db_binding": {
+      "$ref": "#/$defs/db_binding"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "skill"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "properties": {
+          "spec": {
+            "$ref": "#/$defs/skill_spec"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "mcp"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "properties": {
+          "spec": {
+            "$ref": "#/$defs/mcp_spec"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "runtime"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "properties": {
+          "spec": {
+            "$ref": "#/$defs/runtime_spec"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "proxy"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "properties": {
+          "spec": {
+            "$ref": "#/$defs/proxy_spec"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "source_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_id",
+        "git_url",
+        "commit_sha",
+        "subpath"
+      ],
+      "properties": {
+        "source_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{1,63}$"
+        },
+        "git_url": {
+          "$ref": "git-source-whitelist.schema.json#/$defs/git_url"
+        },
+        "commit_sha": {
+          "$ref": "git-source-whitelist.schema.json#/$defs/commit_sha"
+        },
+        "subpath": {
+          "type": "string",
+          "description": "Relative path within the repository ('.' for repo root).",
+          "pattern": "^(\\.|(?!/)(?!.*\\.\\.).+)$"
+        },
+        "git_tree_sha": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "license_spdx": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "dependency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "dep_kind",
+        "coordinate",
+        "optional"
+      ],
+      "properties": {
+        "dep_kind": {
+          "type": "string",
+          "enum": [
+            "catalog_item",
+            "npm",
+            "uv",
+            "pypi",
+            "cargo",
+            "go",
+            "oci",
+            "https_endpoint",
+            "executable",
+            "env_var"
+          ]
+        },
+        "coordinate": {
+          "type": "string",
+          "minLength": 1,
+          "description": "e.g. 'npm:@ast-grep/cli@0.43.0', 'uv:serena-agent==1.5.3', 'github-source/runtime/serena-runtime', or env var name."
+        },
+        "version_constraint": {
+          "type": "string"
+        },
+        "optional": {
+          "type": "boolean"
+        },
+        "purpose": {
+          "type": "string"
+        }
+      }
+    },
+    "readiness_probe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "probe_id",
+        "method",
+        "target",
+        "side_effect_free"
+      ],
+      "properties": {
+        "probe_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "method": {
+          "type": "string",
+          "enum": [
+            "db_integrity",
+            "file_exists",
+            "command_version",
+            "mcp_initialize",
+            "http_health",
+            "sop_procedure"
+          ]
+        },
+        "target": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Logical probe target, command name, endpoint key, or SOP reference ID."
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "expected": {
+          "type": "string",
+          "description": "Expected semver, status code, or invariant identifier."
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 120000
+        },
+        "sop_ref": {
+          "type": "string",
+          "description": "Optional DB connector SOP or tool procedure reference used to verify readiness."
+        },
+        "side_effect_free": {
+          "const": true,
+          "description": "Probes invoked during surfacing must be read-only and never trigger installs or mutations."
+        }
+      }
+    },
+    "routing_hints": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Opaque descriptive metadata surfaced FOR downstream manual/auto routers. curated-market never evaluates or executes routing logic.",
+      "properties": {
+        "summary": {
+          "type": "string"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "triggers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "non_goals": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "cost_class": {
+          "type": "string",
+          "enum": [
+            "light",
+            "standard",
+            "heavy",
+            "external_api"
+          ]
+        },
+        "requires_user_confirmation": {
+          "type": "boolean"
+        }
+      }
+    },
+    "db_binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "db_id",
+        "db_address",
+        "binding_state"
+      ],
+      "properties": {
+        "db_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{1,63}$"
+        },
+        "db_address": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Opaque address/key identifying this item inside the active DB."
+        },
+        "content_uri": {
+          "type": "string",
+          "minLength": 1,
+          "description": "DB-provided content-routing URI used by downstream Runtime Hub once readiness passes."
+        },
+        "bound_commit_sha": {
+          "$ref": "git-source-whitelist.schema.json#/$defs/commit_sha"
+        },
+        "binding_state": {
+          "type": "string",
+          "enum": [
+            "bound",
+            "pending_install",
+            "stale",
+            "missing",
+            "error"
+          ]
+        },
+        "content_digest": {
+          "type": "string",
+          "description": "Optional digest (e.g. sha256:...) returned by the active DB connector."
+        },
+        "bound_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "auth_requirement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scheme",
+        "required"
+      ],
+      "description": "Metadata describing required auth mechanism ONLY. Never include tokens, keys, or secret values.",
+      "properties": {
+        "scheme": {
+          "type": "string",
+          "enum": [
+            "none",
+            "oauth2",
+            "api_key_env",
+            "bearer_ref",
+            "mtls_ref",
+            "custom"
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "credential_ref_name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Logical env var or vault reference name (e.g. CONTEXT7_API_KEY), never the secret value."
+        },
+        "scopes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "skill_spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "entry_file",
+        "self_contained"
+      ],
+      "properties": {
+        "entry_file": {
+          "type": "string",
+          "minLength": 1,
+          "description": "e.g. SKILL.md relative to source_ref.subpath."
+        },
+        "self_contained": {
+          "type": "boolean"
+        },
+        "required_files": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "sop_summary": {
+          "type": "string"
+        },
+        "host_compatibility": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        }
+      }
+    },
+    "mcp_spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "transport",
+        "auth_requirement"
+      ],
+      "properties": {
+        "transport": {
+          "type": "string",
+          "enum": [
+            "stdio",
+            "sse",
+            "streamable_http"
+          ]
+        },
+        "launch_command": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Portable command token (for stdio transport); resolved by Runtime Hub."
+        },
+        "launch_args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "endpoint_template": {
+          "type": "string",
+          "minLength": 1,
+          "description": "URL template (for sse / streamable_http transport)."
+        },
+        "tool_names_hint": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "resource_prefixes_hint": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "auth_requirement": {
+          "$ref": "#/$defs/auth_requirement"
+        }
+      }
+    },
+    "runtime_spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "commands",
+        "discovery_method",
+        "version_requirement"
+      ],
+      "properties": {
+        "commands": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "discovery_method": {
+          "type": "string",
+          "enum": [
+            "path",
+            "db_managed",
+            "container_image",
+            "custom"
+          ]
+        },
+        "version_requirement": {
+          "type": "string",
+          "minLength": 1
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "provisioning_hint": {
+          "type": "string",
+          "description": "Human-readable install/upgrade command for onboarding or user remediation flags."
+        },
+        "platforms": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "darwin-arm64",
+              "darwin-x64",
+              "linux-arm64",
+              "linux-x64",
+              "win32-x64",
+              "any"
+            ]
+          },
+          "uniqueItems": true
+        }
+      }
+    },
+    "proxy_spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "upstream_protocol",
+        "auth_requirement"
+      ],
+      "properties": {
+        "upstream_protocol": {
+          "type": "string",
+          "enum": [
+            "http",
+            "https",
+            "grpc",
+            "websocket",
+            "mcp",
+            "custom"
+          ]
+        },
+        "upstream_endpoint_hint": {
+          "type": "string"
+        },
+        "exposed_capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "auth_requirement": {
+          "$ref": "#/$defs/auth_requirement"
+        },
+        "health_probe_hint": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

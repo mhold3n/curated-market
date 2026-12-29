@@ -1,0 +1,60 @@
+{
+  "schema_version": "2.0.0",
+  "whitelist_id": "reference-example-whitelist",
+  "default_onboarding_policy": {
+    "mode": "auto_install_on_submit",
+    "runtime_install_allowed": false,
+    "pin_resolved_commit": true,
+    "run_initial_probe": true
+  },
+  "sources": [
+    {
+      "source_id": "superpowers",
+      "git_url": "https://github.com/obra/superpowers.git",
+      "enabled": true,
+      "requested_ref": "main",
+      "pinned_commit": "f268f7c953744036f0fa7e9d4b73535c04e57cb8",
+      "subpath_filters": [
+        "skills/brainstorming"
+      ],
+      "labels": [
+        "development-process",
+        "skills"
+      ],
+      "owner_hint": "development-process",
+      "submitted_by": "mhold3n",
+      "submitted_at": "2026-12-28T22:00:00Z",
+      "notes": "Reference example derived from legacy packages.lock.yaml"
+    },
+    {
+      "source_id": "serena",
+      "git_url": "https://github.com/oraios/serena.git",
+      "enabled": true,
+      "requested_ref": "main",
+      "pinned_commit": "0000000000000000000000000000000000000001",
+      "labels": [
+        "code-intelligence",
+        "mcp",
+        "runtime"
+      ],
+      "owner_hint": "engineering-tooling",
+      "submitted_by": "mhold3n",
+      "submitted_at": "2026-12-28T22:00:00Z",
+      "notes": "Illustrative multi-kind source (emits both runtime and mcp records; uv dependency lives inside derived item)."
+    },
+    {
+      "source_id": "context7",
+      "git_url": "https://github.com/upstash/context7.git",
+      "enabled": true,
+      "requested_ref": "main",
+      "labels": [
+        "docs",
+        "mcp",
+        "proxy"
+      ],
+      "submitted_by": "mhold3n",
+      "submitted_at": "2026-12-28T22:00:00Z",
+      "notes": "Illustrative source demonstrating unpinned submission and needs_auth / needs_install surface flags."
+    }
+  ]
+}

@@ -1,0 +1,263 @@
+[
+  {
+    "schema_version": "2.0.0",
+    "item_id": "superpowers/skill/brainstorming",
+    "kind": "skill",
+    "name": "brainstorming",
+    "description": "Explore user intent, requirements, and design before implementation.",
+    "availability_scope": "any",
+    "source_ref": {
+      "source_id": "superpowers",
+      "git_url": "https://github.com/obra/superpowers.git",
+      "commit_sha": "f268f7c953744036f0fa7e9d4b73535c04e57cb8",
+      "subpath": "skills/brainstorming",
+      "git_tree_sha": "77c3a5e93b6161e6250a59cfef341f210fd6e9b1",
+      "license_spdx": "MIT"
+    },
+    "spec": {
+      "entry_file": "SKILL.md",
+      "self_contained": false,
+      "required_files": [
+        "scripts/frame-template.html",
+        "scripts/helper.js",
+        "scripts/server.cjs",
+        "scripts/start-server.sh",
+        "scripts/stop-server.sh",
+        "spec-document-reviewer-prompt.md",
+        "visual-companion.md"
+      ],
+      "sop_summary": "Clarify goals and design trade-offs before writing implementation code.",
+      "host_compatibility": [
+        "any"
+      ]
+    },
+    "dependencies": [],
+    "readiness_probe": {
+      "probe_id": "probe-superpowers-brainstorming",
+      "method": "file_exists",
+      "target": "SKILL.md",
+      "expected": "readable-frontmatter",
+      "timeout_ms": 2000,
+      "sop_ref": "verify-fs-skill-integrity",
+      "side_effect_free": true
+    },
+    "routing_hints": {
+      "summary": "Collaborative design exploration prior to feature implementation.",
+      "tags": [
+        "design",
+        "ideation",
+        "planning"
+      ],
+      "triggers": [
+        "brainstorm",
+        "explore design",
+        "before implementing a new feature"
+      ],
+      "cost_class": "light",
+      "requires_user_confirmation": false
+    },
+    "db_binding": {
+      "db_id": "reference-fs-manifest-db",
+      "db_address": "packages/superpowers/f268f7c953744036f0fa7e9d4b73535c04e57cb8/skills/brainstorming",
+      "content_uri": "db://reference-fs-manifest-db/packages/superpowers/f268f7c953744036f0fa7e9d4b73535c04e57cb8/skills/brainstorming",
+      "bound_commit_sha": "f268f7c953744036f0fa7e9d4b73535c04e57cb8",
+      "binding_state": "bound",
+      "bound_at": "2026-12-28T22:01:00Z"
+    }
+  },
+  {
+    "schema_version": "2.0.0",
+    "item_id": "serena/runtime/serena-runtime",
+    "kind": "runtime",
+    "name": "serena-runtime",
+    "description": "Serena semantic code intelligence CLI runtime.",
+    "availability_scope": "any",
+    "source_ref": {
+      "source_id": "serena",
+      "git_url": "https://github.com/oraios/serena.git",
+      "commit_sha": "0000000000000000000000000000000000000001",
+      "subpath": "."
+    },
+    "spec": {
+      "commands": [
+        "serena"
+      ],
+      "discovery_method": "path",
+      "version_requirement": "1.5.3",
+      "provisioning_hint": "uv tool install serena-agent==1.5.3",
+      "platforms": [
+        "darwin-arm64",
+        "linux-x64"
+      ]
+    },
+    "dependencies": [
+      {
+        "dep_kind": "uv",
+        "coordinate": "uv:serena-agent==1.5.3",
+        "version_constraint": "==1.5.3",
+        "optional": false,
+        "purpose": "Installs serena CLI executable under parent .git provenance."
+      }
+    ],
+    "readiness_probe": {
+      "probe_id": "probe-serena-version",
+      "method": "command_version",
+      "target": "serena",
+      "args": [
+        "--version"
+      ],
+      "expected": "1.5.3",
+      "timeout_ms": 5000,
+      "sop_ref": "verify-runtime-semver",
+      "side_effect_free": true
+    },
+    "routing_hints": {
+      "summary": "Backing CLI runtime for semantic symbol navigation.",
+      "tags": [
+        "runtime",
+        "semantic-code"
+      ],
+      "cost_class": "standard"
+    },
+    "db_binding": {
+      "db_id": "reference-fs-manifest-db",
+      "db_address": "packages/serena/0000000000000000000000000000000000000001/runtime",
+      "content_uri": "db://reference-fs-manifest-db/packages/serena/0000000000000000000000000000000000000001/runtime",
+      "bound_commit_sha": "0000000000000000000000000000000000000001",
+      "binding_state": "bound",
+      "bound_at": "2026-12-28T22:01:05Z"
+    }
+  },
+  {
+    "schema_version": "2.0.0",
+    "item_id": "serena/mcp/serena-mcp",
+    "kind": "mcp",
+    "name": "serena-mcp",
+    "description": "MCP server exposing Serena semantic code navigation and editing tools.",
+    "availability_scope": "any",
+    "source_ref": {
+      "source_id": "serena",
+      "git_url": "https://github.com/oraios/serena.git",
+      "commit_sha": "0000000000000000000000000000000000000001",
+      "subpath": "."
+    },
+    "spec": {
+      "transport": "stdio",
+      "launch_command": "serena",
+      "launch_args": [
+        "start-mcp-server"
+      ],
+      "tool_names_hint": [
+        "find_symbol",
+        "find_referencing_symbols"
+      ],
+      "auth_requirement": {
+        "scheme": "none",
+        "required": false
+      }
+    },
+    "dependencies": [
+      {
+        "dep_kind": "catalog_item",
+        "coordinate": "serena/runtime/serena-runtime",
+        "optional": false,
+        "purpose": "Required local runtime binary."
+      }
+    ],
+    "readiness_probe": {
+      "probe_id": "probe-serena-mcp-init",
+      "method": "mcp_initialize",
+      "target": "serena-mcp",
+      "timeout_ms": 8000,
+      "sop_ref": "verify-mcp-handshake",
+      "side_effect_free": true
+    },
+    "routing_hints": {
+      "summary": "Semantic symbol lookup and reference inspection via MCP.",
+      "tags": [
+        "mcp",
+        "code-intelligence",
+        "symbols"
+      ],
+      "triggers": [
+        "find symbol",
+        "semantic code search"
+      ],
+      "cost_class": "standard"
+    },
+    "db_binding": {
+      "db_id": "reference-fs-manifest-db",
+      "db_address": "packages/serena/0000000000000000000000000000000000000001/mcp",
+      "bound_commit_sha": "0000000000000000000000000000000000000001",
+      "binding_state": "missing"
+    }
+  },
+  {
+    "schema_version": "2.0.0",
+    "item_id": "context7/proxy/context7-docs-proxy",
+    "kind": "proxy",
+    "name": "context7-docs-proxy",
+    "description": "Metadata descriptor for Context7 external documentation proxy surface.",
+    "availability_scope": "any",
+    "source_ref": {
+      "source_id": "context7",
+      "git_url": "https://github.com/upstash/context7.git",
+      "commit_sha": "0000000000000000000000000000000000000002",
+      "subpath": "."
+    },
+    "spec": {
+      "upstream_protocol": "https",
+      "upstream_endpoint_hint": "https://mcp.context7.com/mcp",
+      "exposed_capabilities": [
+        "library-docs-lookup"
+      ],
+      "auth_requirement": {
+        "scheme": "api_key_env",
+        "required": true,
+        "credential_ref_name": "CONTEXT7_API_KEY"
+      },
+      "health_probe_hint": "read-only HTTP status check against upstream endpoint"
+    },
+    "dependencies": [
+      {
+        "dep_kind": "npm",
+        "coordinate": "npm:ctx7@0.5.4",
+        "version_constraint": "0.5.4",
+        "optional": true,
+        "purpose": "Optional companion CLI referenced by legacy tools.yaml."
+      },
+      {
+        "dep_kind": "env_var",
+        "coordinate": "CONTEXT7_API_KEY",
+        "optional": false,
+        "purpose": "Logical API key reference name (never stored in catalog)."
+      }
+    ],
+    "readiness_probe": {
+      "probe_id": "probe-context7-proxy-health",
+      "method": "http_health",
+      "target": "context7-docs-proxy",
+      "expected": "200",
+      "timeout_ms": 5000,
+      "sop_ref": "verify-mcp-handshake",
+      "side_effect_free": true
+    },
+    "routing_hints": {
+      "summary": "Up-to-date external library documentation lookup.",
+      "tags": [
+        "proxy",
+        "documentation",
+        "external"
+      ],
+      "cost_class": "external_api",
+      "requires_user_confirmation": false
+    },
+    "db_binding": {
+      "db_id": "reference-fs-manifest-db",
+      "db_address": "packages/context7/0000000000000000000000000000000000000002/proxy",
+      "bound_commit_sha": "0000000000000000000000000000000000000002",
+      "binding_state": "bound",
+      "bound_at": "2026-12-28T22:01:10Z"
+    }
+  }
+]

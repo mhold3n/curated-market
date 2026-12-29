@@ -1,11 +1,12 @@
 # Living product specs (curated-market)
 
-After the 2026-08-31 peel there are **exactly two** living product contracts for this repo:
+> **v2 Direction (`feat/supply-catalog-v2`, 2026-12-28):** `curated-market` is scoped strictly to a **DB-agnostic supply catalog** (sourcing via `.git` whitelist, typed indexing, surfacing) — with auto-routing, manual routing, DB storage, and runtime execution out of scope. See [`2026-12-28-supply-catalog-v2-design.md`](./2026-12-28-supply-catalog-v2-design.md) and [`ADR-028`](../../decisions/ADR-028-supply-catalog-boundary.md). The prior multi-plane state is preserved on the `legacy` branch.
 
 | Spec | Branch | One-line |
 | --- | --- | --- |
-| [`2026-08-31-agent-agnostic-main-design.md`](./2026-08-31-agent-agnostic-main-design.md) | `main` | Any agent / any model-provider path through the registry — same portable contract; no privileged personalization runtime |
-| [`2026-08-20-opencode-only-design.md`](./2026-08-20-opencode-only-design.md) | `feat/opencode_only` | OpenCode is the sole project personalization runtime; Cursor/OpenAI are providers inside OpenCode |
+| [`2026-12-28-supply-catalog-v2-design.md`](./2026-12-28-supply-catalog-v2-design.md) | `feat/supply-catalog-v2` | DB-agnostic sourcing/indexing/surfacing catalog (`.git` whitelist → typed records → external DB → read-only surface; no router, no DB deliverable) |
+| [`2026-08-31-agent-agnostic-main-design.md`](./2026-08-31-agent-agnostic-main-design.md) | `main` / `legacy` | Legacy agent-agnostic multi-plane contract (preserved for migration reference) |
+| [`2026-08-20-opencode-only-design.md`](./2026-08-20-opencode-only-design.md) | `feat/opencode_only` | Legacy OpenCode-only specialization (out of scope for v2 catalog) |
 
 ## Do not conflate
 

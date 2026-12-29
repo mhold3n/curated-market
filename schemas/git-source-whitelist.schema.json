@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mhold3n/curated-market/schemas/git-source-whitelist.schema.json",
+  "title": "Curated Market v2 — Git Source Whitelist",
+  "description": "Outer user-facing whitelist contract. Pure .git source links with optional revision pinning and subpath filters. Explicit submission authorizes Option A onboarding (inspect, derive typed records, install into active DB, probe).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "sources"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "2.0.0"
+    },
+    "whitelist_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{1,63}$"
+    },
+    "default_onboarding_policy": {
+      "$ref": "#/$defs/onboarding_policy"
+    },
+    "sources": {
+      "type": "array",
+      "description": "Whitelisted .git repositories submitted for onboarding and provenance verification.",
+      "items": {
+        "$ref": "#/$defs/git_source_entry"
+      }
+    }
+  },
+  "$defs": {
+    "git_url": {
+      "type": "string",
+      "description": "Valid HTTPS, SSH, or git:// repository URL. No arbitrary local filesystem or package-manager schemes (npm:, uv:, oci:).",
+      "pattern": "^(https://[^\\s]+\\.git|https://(github\\.com|gitlab\\.com|bitbucket\\.org)/[^/\\s]+/[^/\\s#?]+|git@[^:\\s]+:[^/\\s]+/[^/\\s]+\\.git|ssh://[^\\s]+\\.git|git://[^\\s]+\\.git)$"
+    },
+    "commit_sha": {
+      "type": "string",
+      "description": "Immutable 40-character lowercase hexadecimal Git commit SHA.",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "onboarding_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "runtime_install_allowed"
+      ],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "auto_install_on_submit"
+          ],
+          "description": "Option A: explicit .git submission approves automated inspect, DB install, binding, and initial readiness probe."
+        },
+        "runtime_install_allowed": {
+          "const": false,
+          "description": "Invariant: runtime surfacing and downstream routers must never silently install missing items."
+        },
+        "pin_resolved_commit": {
+          "type": "boolean",
+          "default": true,
+          "description": "When true, onboarding resolves refs to an immutable 40-char commit SHA before binding."
+        },
+        "run_initial_probe": {
+          "type": "boolean",
+          "default": true,
+          "description": "When true, onboarding invokes DbWiringAdapter.probe() after DB install."
+        }
+      }
+    },
+    "git_source_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_id",
+        "git_url",
+        "enabled"
+      ],
+      "properties": {
+        "source_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{1,63}$",
+          "description": "Stable slug identifying this whitelisted repository."
+        },
+        "git_url": {
+          "$ref": "#/$defs/git_url"
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "When false, the source stays recorded for provenance but is skipped on new onboarding/drift checks."
+        },
+        "requested_ref": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional branch or tag requested by the user (e.g. main, v1.2.0)."
+        },
+        "pinned_commit": {
+          "$ref": "#/$defs/commit_sha"
+        },
+        "subpath_filters": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^(?!/)(?!.*\\.\\.).+$"
+          },
+          "description": "Optional relative repository subpaths limiting which items are indexed."
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "owner_hint": {
+          "type": "string",
+          "minLength": 1
+        },
+        "onboarding_policy": {
+          "$ref": "#/$defs/onboarding_policy"
+        },
+        "submitted_by": {
+          "type": "string",
+          "minLength": 1
+        },
+        "submitted_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "notes": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

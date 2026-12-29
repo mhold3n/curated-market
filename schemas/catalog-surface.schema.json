@@ -1,0 +1,215 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mhold3n/curated-market/schemas/catalog-surface.schema.json",
+  "title": "Curated Market v2 — Surfacing Output Payload",
+  "description": "Read-only normalized surface emitted by curated-market for consumption by a downstream Runtime Hub, readiness gate, manual router, or auto router. Contains typed items, readiness status, and explicit user action flags.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "catalog_id",
+    "db_id",
+    "generated_at",
+    "completeness",
+    "items",
+    "user_action_flags",
+    "diagnostics"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "2.0.0"
+    },
+    "catalog_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{1,63}$"
+    },
+    "db_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{1,63}$"
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "completeness": {
+      "type": "string",
+      "enum": [
+        "complete",
+        "partial",
+        "degraded"
+      ]
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/surfaced_item"
+      }
+    },
+    "user_action_flags": {
+      "type": "array",
+      "description": "Explicit flags surfaced to the user when an item is missing, unauthenticated, stale, or failing readiness verification.",
+      "items": {
+        "$ref": "#/$defs/user_action_flag"
+      }
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/diagnostic"
+      }
+    }
+  },
+  "$defs": {
+    "readiness_status": {
+      "type": "string",
+      "enum": [
+        "ready",
+        "missing",
+        "degraded",
+        "needs_auth",
+        "pending",
+        "error",
+        "unknown"
+      ]
+    },
+    "surfaced_item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "item",
+        "readiness_status",
+        "last_checked_at",
+        "probe_summary"
+      ],
+      "properties": {
+        "item": {
+          "$ref": "catalog-item.schema.json"
+        },
+        "readiness_status": {
+          "$ref": "#/$defs/readiness_status"
+        },
+        "last_checked_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "probe_summary": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "probe_id",
+            "ok",
+            "message"
+          ],
+          "properties": {
+            "probe_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "ok": {
+              "type": "boolean"
+            },
+            "message": {
+              "type": "string"
+            },
+            "observed_version": {
+              "type": "string"
+            },
+            "sop_id": {
+              "type": "string"
+            },
+            "duration_ms": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
+    "user_action_flag": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "flag_code",
+        "severity",
+        "item_id",
+        "source_git_url",
+        "message",
+        "remediation_action"
+      ],
+      "properties": {
+        "flag_code": {
+          "type": "string",
+          "enum": [
+            "needs_install",
+            "needs_auth",
+            "probe_failed",
+            "drift_detected",
+            "dependency_missing",
+            "source_unpinned",
+            "db_unreachable"
+          ]
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "info",
+            "warning",
+            "blocking"
+          ]
+        },
+        "item_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_git_url": {
+          "$ref": "git-source-whitelist.schema.json#/$defs/git_url"
+        },
+        "db_address": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        },
+        "remediation_action": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Explicit user or onboarding action (never silently auto-run at runtime)."
+        },
+        "sop_ref": {
+          "type": "string"
+        }
+      }
+    },
+    "diagnostic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "level",
+        "code",
+        "message"
+      ],
+      "properties": {
+        "level": {
+          "type": "string",
+          "enum": [
+            "info",
+            "warn",
+            "error"
+          ]
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        },
+        "subject": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}
