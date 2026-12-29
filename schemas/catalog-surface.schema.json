@@ -132,9 +132,34 @@
         "flag_code",
         "severity",
         "item_id",
-        "source_git_url",
         "message",
         "remediation_action"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "flag_code": {
+                "enum": [
+                  "needs_install",
+                  "needs_auth",
+                  "probe_failed",
+                  "drift_detected",
+                  "dependency_missing",
+                  "source_unpinned"
+                ]
+              }
+            },
+            "required": [
+              "flag_code"
+            ]
+          },
+          "then": {
+            "required": [
+              "source_git_url"
+            ]
+          }
+        }
       ],
       "properties": {
         "flag_code": {

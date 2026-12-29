@@ -1,0 +1,171 @@
+#!/usr/bin/env node
+/**
+ * Curated Market v2 CLI — DB-agnostic sourcing, indexing, and surfacing.
+ * No auto-router, no manual router UI, no built-in DB deliverable.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+import {
+  createSupplyCatalog,
+  deriveSourceIdFromGitUrl,
+  loadSchemas,
+  SCHEMA_FILES,
+  validateCatalogItem,
+  validateCatalogSurface,
+  validateDbWiringConfig,
+  validateWhitelist,
+} from '../lib/supply-catalog/index.mjs';
+import { createReferenceFsManifestAdapter } from '../examples/reference-fs-db/reference-fs-manifest-adapter.mjs';
+
+function parseArgs(argv) {
+  const positionals = [];
+  const flags = {};
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i];
+    if (token.startsWith('--')) {
+      const key = token.slice(2);
+      const next = argv[i + 1];
+      if (!next || next.startsWith('--')) {
+        flags[key] = true;
+      } else {
+        flags[key] = next;
+        i += 1;
+      }
+    } else {
+      positionals.push(token);
+    }
+  }
+  return { positionals, flags };
+}
+
+function readJson(filePath) {
+  return JSON.parse(fs.readFileSync(path.resolve(filePath), 'utf8'));
+}
+
+async function loadAdapter(wiringConfig, flags) {
+  if (wiringConfig.connector.kind === 'filesystem_manifest' && wiringConfig.is_reference_example) {
+    const dbRoot = flags['db-root'] || process.env[wiringConfig.connector.connection_ref ?? 'CURATED_MARKET_DB_ROOT'];
+    if (!dbRoot) {
+      throw new Error(
+        `Missing DB root: pass --db-root <dir> or set ${wiringConfig.connector.connection_ref ?? 'CURATED_MARKET_DB_ROOT'}.`,
+      );
+    }
+    return createReferenceFsManifestAdapter({ dbRoot: path.resolve(dbRoot), wiringConfig });
+  }
+  const modulePath = path.resolve(wiringConfig.connector.adapter_module);
+  const mod = await import(pathToFileURL(modulePath).href);
+  if (typeof mod.createAdapter !== 'function') {
+    throw new Error(`Adapter module "${modulePath}" must export createAdapter({ wiringConfig, flags }).`);
+  }
+  return mod.createAdapter({ wiringConfig, flags });
+}
+
+function printResult(obj) {
+  process.stdout.write(`${JSON.stringify(obj, null, 2)}\n`);
+}
+
+function usage() {
+  return `Usage:
+  curated-market validate-schemas
+  curated-market validate-whitelist <file.json>
+  curated-market validate-wiring <file.json>
+  curated-market validate-item <file.json>
+  curated-market validate-surface <file.json>
+  curated-market onboard --git <url> [--ref <ref>] [--source-id <id>] [--subpath <p>] --wiring <config.json> --db-root <dir>
+  curated-market surface --wiring <config.json> --db-root <dir> [--whitelist <file.json>] [--kinds skill,mcp] [--ready-only]
+`;
+}
+
+async function main() {
+  const { positionals, flags } = parseArgs(process.argv.slice(2));
+  const cmd = positionals[0];
+
+  if (!cmd || cmd === '--help' || cmd === 'help' || flags.help) {
+    process.stdout.write(usage());
+    return 0;
+  }
+
+  if (cmd === 'validate-schemas') {
+    const schemas = loadSchemas();
+    process.stdout.write(`OK: validated ${Object.keys(schemas).length} schemas (${Object.values(SCHEMA_FILES).join(', ')})\n`);
+    return 0;
+  }
+
+  const validatorMap = {
+    'validate-whitelist': validateWhitelist,
+    'validate-wiring': validateDbWiringConfig,
+    'validate-item': validateCatalogItem,
+    'validate-surface': validateCatalogSurface,
+  };
+  if (cmd in validatorMap) {
+    const file = positionals[1];
+    if (!file) throw new Error(`${cmd} requires a JSON file path.`);
+    const data = readJson(file);
+    const items = Array.isArray(data) && cmd === 'validate-item' ? data : [data];
+    let ok = true;
+    for (let i = 0; i < items.length; i += 1) {
+      const res = validatorMap[cmd](items[i]);
+      if (!res.valid) {
+        ok = false;
+        process.stderr.write(`FAIL ${file}[${i}]:\n  - ${res.errors.join('\n  - ')}\n`);
+      }
+    }
+    if (!ok) return 1;
+    process.stdout.write(`OK: ${file} conforms to ${cmd.replace('validate-', '')} schema\n`);
+    return 0;
+  }
+
+  if (cmd === 'onboard') {
+    const gitUrl = flags.git;
+    const wiringPath = flags.wiring;
+    if (!gitUrl || !wiringPath) {
+      throw new Error('onboard requires --git <url> and --wiring <config.json>.');
+    }
+    const wiringConfig = readJson(wiringPath);
+    const adapter = await loadAdapter(wiringConfig, flags);
+    const sourceId = flags['source-id'] || deriveSourceIdFromGitUrl(gitUrl);
+    const entry = {
+      source_id: sourceId,
+      git_url: gitUrl,
+      enabled: true,
+      ...(flags.ref ? { requested_ref: String(flags.ref) } : {}),
+      ...(flags.subpath ? { subpath_filters: [String(flags.subpath)] } : {}),
+      submitted_by: String(flags['submitted-by'] || 'cli'),
+      submitted_at: new Date().toISOString(),
+    };
+    const catalog = createSupplyCatalog({ adapter });
+    const result = await catalog.onboardSource(entry);
+    printResult(result, Boolean(flags.json));
+    return result.user_action_flags.some((f) => f.severity === 'blocking') ? 2 : 0;
+  }
+
+  if (cmd === 'surface') {
+    const wiringPath = flags.wiring;
+    if (!wiringPath) throw new Error('surface requires --wiring <config.json>.');
+    const wiringConfig = readJson(wiringPath);
+    const whitelist = flags.whitelist ? readJson(flags.whitelist) : { schema_version: '2.0.0', sources: [] };
+    const adapter = await loadAdapter(wiringConfig, flags);
+    const catalog = createSupplyCatalog({ adapter, whitelist });
+    const kinds = typeof flags.kinds === 'string' ? flags.kinds.split(',').map((s) => s.trim()).filter(Boolean) : undefined;
+    const surface = await catalog.surface({
+      ...(kinds ? { kinds } : {}),
+      include_non_ready: !flags['ready-only'],
+    });
+    printResult(surface, Boolean(flags.json));
+    return surface.completeness === 'degraded' ? 2 : 0;
+  }
+
+  throw new Error(`Unknown command "${cmd}".\n\n${usage()}`);
+}
+
+main()
+  .then((code) => {
+    process.exitCode = code;
+  })
+  .catch((err) => {
+    const prefix = err.code ? `[${err.code}] ` : '';
+    process.stderr.write(`${prefix}${err.message}\n`);
+    process.exitCode = 1;
+  });

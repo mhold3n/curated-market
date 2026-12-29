@@ -1,53 +1,53 @@
-# HHPE Curated Market
+# Curated Market (v2)
 
-Canonical GitHub source: [`HHPE-HRG/curated-market`](https://github.com/HHPE-HRG/curated-market).
+**DB-agnostic sourcing, indexing, and surfacing catalog** for skills, MCP servers, runtimes, and proxies.
 
-This registry preserves complete upstream packages as immutable, commit-addressed sources and exposes namespaced capabilities through host adapters. It never replaces a host configuration root. Generated state, backups, overlays, and host links remain separate from upstream sources.
+> **Branch note:** This branch (`feat/supply-catalog-v2`) implements **Curated Market v2** per [`ADR-028`](docs/decisions/ADR-028-supply-catalog-boundary.md) and [`docs/superpowers/specs/2026-12-28-supply-catalog-v2-design.md`](docs/superpowers/specs/2026-12-28-supply-catalog-v2-design.md).
+> The prior multi-plane implementation is preserved intact on the [`legacy`](https://github.com/mhold3n/curated-market/tree/legacy) branch (`494fc37`), and `cursor-plugin-routing` is extracted standalone on [`extract/cursor-plugin-routing`](https://github.com/mhold3n/curated-market/tree/extract/cursor-plugin-routing).
 
-Default install root: `${HHPE_HRG_HOME:-$HOME/.local/share/hhpe-hrg}`.
+## What `curated-market` Is (and Is Not)
 
-## Install from the canonical remote
+| In scope | Out of scope (downstream / extracted) |
+| --- | --- |
+| `.git`-only whitelist sourcing (`schemas/git-source-whitelist.schema.json`) | Auto-router ranking, hooks, route-gate (`extract/cursor-plugin-routing`) |
+| Typed item indexing: `skill`, `mcp`, `runtime`, `proxy` (`schemas/catalog-item.schema.json`) | Manual router UI / host pickers (e.g. T3 `$`) |
+| Declarative DB wiring contract (`schemas/db-wiring-config.schema.json`, `DbWiringAdapter`) | Database storage deliverable (`examples/reference-fs-db/` is wiring example only) |
+| Read-only surfacing with readiness status & user flags (`schemas/catalog-surface.schema.json`) | Runtime execution, MCP/proxy hosting, Function Control OAuth vault (`ADR-027`) |
+
+## Trust Boundary (Option A)
+
+- **Onboarding (`onboardSource`):** Explicit user `.git` submission authorizes automated inspect → derive typed records → install into active DB → initial readiness probe.
+- **Surfacing (`surface`):** Strictly read-only and fail-closed. Verifies *"downloaded and working in the active DB?"* via the DB connector's SOPs; flags missing/broken items (`needs_install`, `needs_auth`, `drift_detected`, `db_unreachable`) and **never** silently installs mid-task.
+
+## Layout
+
+- `lib/supply-catalog/` — Zero-dependency ESM core (`validate`, `git-source`, `inspector`, `catalog`).
+- `schemas/` — Normative Draft 2020-12 JSON Schemas, `DbWiringAdapter` / `SupplyCatalog` contracts, and schema examples.
+- `bin/curated-market` — CLI (`validate-schemas`, `validate-*`, `onboard`, `surface`).
+- `examples/reference-fs-db/` — **Reference wiring example only** (not a Market-owned DB deliverable).
+- `tests/` — Hermetic unit & end-to-end tests (`node --test`).
+- `docs/MIGRATION-FROM-LEGACY.md` — Map of every subsystem extracted/removed from `legacy`.
+
+## Quickstart
 
 ```sh
-mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}"
-git clone git@github.com:HHPE-HRG/curated-market.git "${HHPE_HRG_HOME:-$HOME/.local/share/hhpe-hrg}"
-export HHPE_HRG_HOME="${HHPE_HRG_HOME:-$HOME/.local/share/hhpe-hrg}"
-export PATH="$HHPE_HRG_HOME/bin:$PATH"
+# Validate all schemas and reference examples (zero external dependencies)
+npm run validate:schemas
+npm run validate:examples
+npm test
 
-# Materialize commit-pinned upstream packages (gitignored; see packages.lock.yaml)
-# Clone each lock entry into registry/packages/<id>/<commit>, then:
-hhpe-registry-validate
-hhpe-registry-discover
-hhpe-registry-sync                 # dry run
+# Surface items from an active DB (read-only)
+node bin/curated-market surface \
+  --wiring examples/reference-fs-db/db-wiring-config.json \
+  --db-root /path/to/active-db
+
+# Onboard an explicit .git source into the active DB (Option A)
+node bin/curated-market onboard \
+  --git https://github.com/obra/superpowers.git \
+  --ref main \
+  --subpath skills/brainstorming \
+  --wiring examples/reference-fs-db/db-wiring-config.json \
+  --db-root /path/to/active-db
 ```
 
-Pinned package trees under `registry/packages/` are intentionally not published in git; `registry/manifests/packages.lock.yaml` is the source of truth for repository + commit. Host-local link state lives in `migration-state.yaml` / `discovered-installations.yaml` and is regenerated on each machine via discover/sync.
-
-`registry/manifests/tools.yaml` is initially hand-authored, reviewed canonical ToolSpec data. General manifest generation must not create or overwrite it; any future ToolSpec generator requires a separately reviewed authority and reproducibility decision.
-
-## Operations
-
-```sh
-export PATH="$HOME/.local/share/hhpe-hrg/bin:$PATH"
-hhpe-registry-discover
-hhpe-registry-status
-hhpe-registry-validate
-hhpe-registry-sync                 # dry run
-hhpe-registry-sync --apply         # additive links only
-hhpe-registry-diff
-hhpe-registry-update --check
-hhpe-registry-update --package superpowers
-hhpe-registry-rollback             # dry run
-hhpe-registry-rollback --apply
-hhpe-registry-capability-check all
-npm run agent:verify:serena
-npm run agent:verify:context7
-npm run agent:verify:specialists
-npm run agent:verify:playwright
-npm run agent:verify:session-start
-npm run agent:verify:skill-routing
-```
-
-The update command checks candidates only. Activation requires a new commit-addressed package directory, regenerated lock, review, and passing tests. Existing native plugins remain active until parity proves they are redundant.
-
-Capability expansion keeps Serena and Trail of Bits as complete immutable packages. Context7 and Playwright are centrally provisioned runtimes with HHPE routing wrappers; Beads is documented as inactive because HHPE already owns live task state. See `docs/capability-expansion.md` and `registry/manifests/final-stack.yaml` for the ownership and activation policy.
+Non-git package coordinates (`npm:`, `uv:`, `oci:`, etc.) are rejected at the `.git` whitelist boundary and belong inside derived items' `dependencies[]` under parent `.git` provenance.

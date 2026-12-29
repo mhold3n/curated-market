@@ -1,11 +1,25 @@
-# Architecture
+# Architecture (Curated Market v2)
 
-The canonical system-wide plane taxonomy and authority boundaries are defined in [ADR-026: HHPE plane authority model](decisions/ADR-026-hhpe-plane-authority-model.md). Plane boundaries are authority boundaries, not necessarily repository boundaries. This repository currently contains both Vended/Supply concerns and Compatibility/Capability Realization concerns; ADR-026 records that mismatch without authorizing a code move.
+Canonical boundary record: [ADR-028: Supply Catalog Boundary and Legacy Separation](decisions/ADR-028-supply-catalog-boundary.md).  
+Living contract: [Curated Market v2 Design](superpowers/specs/2026-12-28-supply-catalog-v2-design.md).  
+Interface contracts & schemas: [schemas/README.md](../schemas/README.md).
 
-`registry/packages/<package>/<commit>` contains complete upstream Git checkouts. `manifests` records packages, capabilities, dependencies, host exposures, tools, and migration ownership. `active` is a logical catalog, not copied source. `adapters` translates that catalog into narrow host-native registrations. `overlays` contains HHPE-owned wrappers and patches. Runtime state is never written into package trees.
+## Two-layer sourcing contract
 
-Canonical identity is `<package>/<capability>`. A portable skill exposure points at its complete source directory. Hooks, commands, agents, MCP servers, and plugins remain separately registered package capabilities. Native lifecycle behavior is not approximated by a copied `SKILL.md`.
+1. **Outer layer (user whitelist):** Pure `.git` URLs with optional pinned commit SHA and subpath filters (`schemas/git-source-whitelist.schema.json`). Non-git package schemes (`npm:`, `uv:`, `oci:`, `file:`, `local:`) are rejected.
+2. **Inner layer (machine-derived, typed):** Inspecting a resolved `.git` commit emits specialized records (`skill`, `mcp`, `runtime`, `proxy`) conforming to `schemas/catalog-item.schema.json`. Underlying package coordinates live in `dependencies[]` under parent `.git` provenance.
 
-The HHPE adapter projects canonical IDs and provenance into XLOTYL/Core Dev Services. Runtime binding remains parameterized because current wrapper documents conflict on Workroom versus Stoneforge ownership. OpenHands remains the paddock/control plane in either projection.
+## DB-agnostic wiring
 
-Function Control (OAuth accounts, credential vault, routing, leases) is defined in [ADR-027: Function Control Plane](decisions/ADR-027-function-control-plane.md). It is a separate authority from the Behavior catalog (`lib/registry.mjs`, manifests) even though both live in this repository.
+`lib/supply-catalog/catalog.mjs` contains no hard-coded database implementation. Any external store connects via:
+
+- A declarative `db-wiring-config` (`schemas/db-wiring-config.schema.json`) mapping native DB fields, addressing templates, capabilities, and read-only `verification_sops`.
+- A `DbWiringAdapter` implementation providing `describe()`, read-only `listBindings()` / `resolveContentUri()` / `probe()`, and onboarding-only idempotent `install()`.
+
+`examples/reference-fs-db/` is strictly a reference wiring example, not a Market deliverable.
+
+## Separation from Runtime Hub & routers
+
+`curated-market` emits a read-only `CatalogSurface` (`schemas/catalog-surface.schema.json`). The downstream Runtime Hub (out of scope here) consumes that surface, gates on `readiness_status === "ready"`, forwards `user_action_flags[]` to the user when items need install/auth/repair, and feeds separate manual and automated routers.
+
+Legacy multi-plane code (`cursor-plugin-routing/`, `lib/function-control/`, `registry/adapters/`, legacy default DB manifests) has been removed from this branch and preserved on `legacy` (`494fc37`) — see [MIGRATION-FROM-LEGACY.md](MIGRATION-FROM-LEGACY.md).
