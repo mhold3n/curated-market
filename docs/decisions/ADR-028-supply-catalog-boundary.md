@@ -50,7 +50,9 @@ Split the conceptual architecture into two independent deliverables and restrict
 | `feat/market-input-output-control-plane` (PR #14) | Superseded conceptually: Market is **not** the live store, and T3 `$` picker is a downstream manual-router consumer, not Market scope |
 | `cursor-plugin-routing/` | **Deprecated / out of scope** — auto-router belongs in Runtime Hub or host plugins |
 
-## Legacy path disposition (no deletions executed in this ADR)
+## Legacy path disposition (executed on `feat/supply-catalog-v2`; see `docs/MIGRATION-FROM-LEGACY.md`)
+
+> Extraction complete: `cursor-plugin-routing/` is extracted standalone on `extract/cursor-plugin-routing` (`51342e4`), and all legacy multi-plane paths remain preserved verbatim on `legacy` (`494fc37`).
 
 | Existing path | v2 Disposition | Target home |
 | --- | --- | --- |

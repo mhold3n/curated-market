@@ -1,7 +1,0 @@
-{
-  "mode": "scoped-filesystem-projection",
-  "skill_root": "~/.cursor/skills",
-  "scopes": ["user-local", "project", "cloud-project"],
-  "preserve": ["settings", "rules", "mcp", "agents", "plugins"],
-  "reload": "window-reload"
-}
