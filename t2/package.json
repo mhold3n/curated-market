@@ -1,0 +1,12 @@
+{
+  "name": "t2-node",
+  "version": "1.0.0",
+  "description": "The adapter's side of T2's node protocol, for Node.js",
+  "type": "module",
+  "exports": "./t2.mjs",
+  "files": ["t2.mjs"],
+  "engines": { "node": ">=24" },
+  "private": true,
+  "scripts": { "test": "node --test" },
+  "dependencies": { "@nats-io/transport-node": "3.5.0" }
+}

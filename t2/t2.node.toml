@@ -1,0 +1,21 @@
+# The market: packages from Git repositories, listed from the store. See docs/PROTOCOL.md in T2.
+protocol = 1
+name = "market"
+bus = "find"
+
+[answers.list]
+who = ["shell", "scheduler", "orchestration", "library", "research", "max"]
+example = {}
+
+# Only Max lets a package in.
+[answers.add]
+who = ["shell", "max"]
+effect = "once"
+recover = "lookup"
+example = { git_url = "https://github.com/t2/$operation.git" }
+seen_by = { action = "list", args = { brief = true, git_url = "https://github.com/t2/$operation.git" } }
+
+[[outside]]
+what = "Git repositories on the hosts in MARKET_HOSTS: github.com, gitlab.com and codeberg.org, if Max sets no others"
+where = "the internet"
+when = "when Max adds a repository"

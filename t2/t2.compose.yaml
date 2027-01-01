@@ -1,0 +1,5 @@
+services:
+  market:
+    image: aul/market-t2
+    environment: { MARKET_HOSTS: "${MARKET_HOSTS:-}" }
+    networks: [outside]
