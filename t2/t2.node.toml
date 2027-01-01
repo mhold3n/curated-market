@@ -2,6 +2,7 @@
 protocol = 1
 name = "market"
 bus = "find"
+sends = ["service_asked"]  # Mind Palace, where packages are kept
 
 [answers.list]
 who = ["shell", "scheduler", "orchestration", "library", "research", "max"]
