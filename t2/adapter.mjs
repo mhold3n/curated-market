@@ -1,28 +1,39 @@
 /** The adapter: joins the market to T2. The catalog in ../lib knows nothing of it. */
 import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 
 import { CatalogError, createSupplyCatalog } from '../lib/supply-catalog/index.mjs';
 import { createStore, itemOf } from './store.mjs';
 import { createGit } from './git.mjs';
 import { allowed, sourceOf, whole } from './hosts.mjs';
+import { createModels, isModel, repositoryOf } from './models.mjs';
 import { File, Node, NotDone, Refusal } from './t2.mjs';
 
 const readers = ['shell', 'scheduler', 'orchestration', 'library', 'research', 'automation', 'max'];
-const HOSTS = (process.env.MARKET_HOSTS || 'github.com gitlab.com codeberg.org').split(/\s+/).filter(Boolean);
+const HOSTS = (process.env.MARKET_HOSTS || 'github.com gitlab.com codeberg.org huggingface.co').split(/\s+/).filter(Boolean);
 // A folder of its own for what is fetched, empty at each start: a crash leaves some.
 process.env.TMPDIR = '/tmp/market';
 fs.rmSync(os.tmpdir(), { recursive: true, force: true });
 fs.mkdirSync(os.tmpdir());
 const kit = process.env.T2_CONFORM ? await import('./kit.mjs') : null;
 
-const catalogFor = (node) => createSupplyCatalog({
+const ask = (...question) => (kit ? kit.ask(...question) : node.ask(...question));
+const store = createStore({ work: os.tmpdir(), give: async (file) => new File(file, 'application/x-tar'), ask });
+/** One for each question: the time that Git may take starts when it is made. */
+const catalogNow = () => createSupplyCatalog({
   gitRunner: createGit({ home: os.tmpdir(), ...(kit && { protocol: 'file', resolveTransportUrl: () => kit.repository() }) }),
   installsAtOnce: 6, // each waits for T2's clock
-  adapter: createStore({
-    work: os.tmpdir(), give: async (file) => new File(file, 'application/x-tar'),
-    ask: kit ? kit.ask : (to, action, args, more) => node.ask(to, action, args, more),
-  }),
+  adapter: store,
+});
+// What is half downloaded outlives this program.
+const MODELS = '/journal/models';
+fs.mkdirSync(MODELS, { recursive: true });
+const models = createModels({
+  folder: MODELS, ask, store, held: () => node.held, most: Number(process.env.MARKET_MODEL_GB || 40) * 1e9,
+  give: async (file) => new File(file, 'application/octet-stream'),
+  handed: ({ file: { sha256, type } }) => new File(path.join('/in/mind-palace', sha256), type),
+  free: () => { const { bavail, bsize } = fs.statfsSync(MODELS); return bavail * bsize; },
 });
 
 /** What an agent chooses by. The whole catalog is long. */
@@ -35,9 +46,21 @@ class Market extends Node {
   async serve(ask) {
     const { args, action, operation } = ask;
     if (action === 'list') {
-      const surface = await catalogFor(this).surface({ kinds: args.kinds, include_non_ready: !args.ready_only });
+      const surface = await catalogNow().surface({ kinds: args.kinds, include_non_ready: !args.ready_only });
       if (surface.completeness === 'degraded' && !surface.items.length && surface.diagnostics.some((d) => d.code === 'DB_UNREACHABLE')) throw new Refusal(surface.diagnostics[0].message);
-      return args.brief ? { items: brief(surface, whole(args.git_url)) } : surface;
+      const [fetching, not_loaded] = [models.fetching(), models.notLoaded()];
+      return {
+        ...(args.brief ? { items: brief(surface, isModel(args.git_url) ? repositoryOf(args.git_url) : whole(args.git_url)) } : surface),
+        ...(fetching.length && { fetching }), ...(not_loaded.length && { not_loaded }),
+      };
+    }
+    if (isModel(args.git_url)) {
+      const why = allowed(repositoryOf(args.git_url), HOSTS);
+      if (why) throw new Refusal(why);
+      if (args.ref !== undefined || args.subpath !== undefined) throw new Refusal('the address of a model names its version and its file');
+      const said = await models.add(args, operation);
+      models.work();
+      return said;
     }
     const git_url = whole(args.git_url);
     const why = allowed(git_url, HOSTS);
@@ -51,7 +74,7 @@ class Market extends Node {
       ...(args.ref ? { requested_ref: args.ref } : {}), ...(args.subpath ? { subpath_filters: [args.subpath] } : {}),
     };
     try {
-      return await catalogFor(this).onboardSource(entry);
+      return await catalogNow().onboardSource(entry);
     } catch (problem) {
       // What was refused before anything was saved. Anything else may be half done, and is done again.
       if (problem instanceof CatalogError) throw new Refusal(problem.message);
@@ -59,11 +82,13 @@ class Market extends Node {
     }
   }
 
-  /** Each package is saved under an operation of its own, so all of it can be done again. */
+  /** Each package is saved under an operation of its own, and a model is only noted, so all of it can be done again. */
   async recover() { throw new NotDone(); }
 }
 
-await new Market({
-  name: 'market', bus: 'find',
+const node = new Market({
+  name: 'market', bus: 'find', report: () => ({ models: models.trouble() || 'well' }),
   answers: { list: { who: readers }, add: { who: ['shell', 'max'], effect: 'once', recover: 'lookup' } },
-}).run();
+});
+if (!kit) setInterval(() => models.work(), 60_000);
+await node.run();

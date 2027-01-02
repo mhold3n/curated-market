@@ -23,7 +23,7 @@
     },
     "item_id": {
       "type": "string",
-      "pattern": "^[a-z0-9][a-z0-9._-]{1,63}/(skill|mcp|runtime|proxy)/[a-z0-9][a-z0-9._-]{0,127}$",
+      "pattern": "^[a-z0-9][a-z0-9._-]{1,63}/(skill|mcp|runtime|proxy|model)/[a-z0-9][a-z0-9._-]{0,127}$",
       "description": "Canonical identity: <source_id>/<kind>/<slug>."
     },
     "kind": {
@@ -32,7 +32,8 @@
         "skill",
         "mcp",
         "runtime",
-        "proxy"
+        "proxy",
+        "model"
       ]
     },
     "name": {
@@ -153,6 +154,25 @@
         "properties": {
           "spec": {
             "$ref": "#/$defs/proxy_spec"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "model"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "properties": {
+          "spec": {
+            "$ref": "#/$defs/model_spec"
           }
         }
       }
@@ -559,6 +579,18 @@
           },
           "uniqueItems": true
         }
+      }
+    },
+    "model_spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["format", "sha256", "bytes"],
+      "properties": {
+        "format": { "type": "string", "enum": ["gguf", "safetensors"], "description": "Which servers can load it." },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "bytes": { "type": "integer", "minimum": 1 },
+        "architecture": { "type": "string", "minLength": 1 },
+        "context_length": { "type": "integer", "minimum": 1 }
       }
     },
     "proxy_spec": {

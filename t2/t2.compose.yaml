@@ -1,6 +1,6 @@
 services:
   market:
     image: aul/market-t2
-    environment: { MARKET_HOSTS: "${MARKET_HOSTS:-}" }
+    environment: { MARKET_HOSTS: "${MARKET_HOSTS:-}", MARKET_MODEL_GB: "${MARKET_MODEL_GB:-40}", T2_HANDED_GB: "90" } # a model is handed over twice
     mem_limit: 1g  # what it reads comes from strangers
     networks: [outside]

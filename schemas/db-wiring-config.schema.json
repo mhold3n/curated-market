@@ -181,7 +181,8 @@
               "skill",
               "mcp",
               "runtime",
-              "proxy"
+              "proxy",
+              "model"
             ]
           },
           "uniqueItems": true

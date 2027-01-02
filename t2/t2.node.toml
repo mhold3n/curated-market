@@ -1,14 +1,14 @@
-# The market: packages from Git repositories, listed from the store. See docs/PROTOCOL.md in T2.
+# The market: packages from Git repositories and models from Hugging Face, listed from the store. See docs/PROTOCOL.md in T2.
 protocol = 1
 name = "market"
 bus = "find"
-sends = ["service_asked"]  # Mind Palace, where packages are kept
+sends = ["service_asked"]  # Mind Palace, where packages and models are kept, and the reasoner, which is given the models
 
 [answers.list]
 who = ["shell", "scheduler", "orchestration", "library", "research", "automation", "max"]
 example = {}
 
-# Only Max lets a package in.
+# Only Max lets a package or a model in. A model takes long, so this answers at once, and `list` says how far it is.
 [answers.add]
 who = ["shell", "max"]
 effect = "once"
@@ -20,3 +20,8 @@ seen_by = { action = "list", args = { brief = true, git_url = "https://github.co
 what = "Git repositories on the hosts in MARKET_HOSTS: github.com, gitlab.com and codeberg.org, if Max sets no others"
 where = "the internet"
 when = "when Max adds a repository"
+
+[[outside]]
+what = "Hugging Face: what it says of a model, and the model's file"
+where = "huggingface.co, which sends each download on to a host under hf.co. Without huggingface.co in MARKET_HOSTS, nowhere"
+when = "when Max adds a model, until its file is here. Its network is an ordinary one, so nothing but the program itself keeps it from this computer's open ports and the home network"
