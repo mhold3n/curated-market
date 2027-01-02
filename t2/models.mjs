@@ -15,7 +15,9 @@ const SERVER = 'models.reasoner';
 const LONG = 30 * 60_000; // a large file is copied and hashed before the answer
 const TRIES = 3;
 const COPIES = 6; // of one file, until what was handed over is removed an hour later
-const AGAIN = 3_600_000; // after this, the server may be given what it refused once more
+const MINUTE = 60_000;
+/** What failed is tried again after twice as long each time: each try may copy the whole file. */
+const later = (times, first, most) => Math.min(first * 2 ** (times - 1), most) * MINUTE;
 const GB = 1e9;
 
 export function isModel(address) {
@@ -50,19 +52,20 @@ const encoded = (file) => file.split('/').map(encodeURIComponent).join('/');
 const nameOf = (file) => file.split('/').pop().replace(/\.gguf$/i, '').toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[^a-z0-9]+/, '');
 
 class Halted extends Error {}
-/** The same would happen again, so it is tried a few times only. */
+/** The file is not what was promised: it is thrown away, and fetched a few times only. */
 class Wrong extends Error {}
 
 /**
  * `folder` outlives the program: what is wanted, and the part that is here. `handed(reference)` is a file that the store
  * handed over, ready to be handed on. `web` is fetch.
  */
-export function createModels({ folder, ask, store, give, handed, web = fetch, held = () => false, free, most }) {
+export function createModels({ folder, ask, store, give, handed, web = fetch, held = () => false, now = Date.now, free, most }) {
   const at = (name, kind) => path.join(folder, `${name}.${kind}`);
-  const refused = new Map(); // by name: { sha256, why, when }
+  const refused = new Map(); // by item: { name, sha256, why, times, next }
   let mismatched = [];
   let trouble = '';
-  let busy = false;
+  let downloading = false;
+  let levelling = null;
 
   const wanted = () => fs.readdirSync(folder).filter((file) => file.endsWith('.json')).sort().map((file) => JSON.parse(fs.readFileSync(path.join(folder, file), 'utf8')));
   function note(one) {
@@ -102,7 +105,7 @@ export function createModels({ folder, ask, store, give, handed, web = fetch, he
     const { commit, sha256, bytes, licence, gguf } = await lookUp(place);
     const name = nameOf(file);
     if (!name || name.length > 80) throw new Refusal('its file name is not usable as the name of a model');
-    if (bytes > most) throw new Refusal(`it has ${(bytes / GB).toFixed(1)} GB, and MARKET_MODEL_GB allows ${most / GB}`);
+    if (!(bytes <= most)) throw new Refusal(`it has ${(bytes / GB).toFixed(1)} GB, and MARKET_MODEL_GB allows ${most / GB}`);
     const source = `${SITE}/${repo}.git`;
     const source_id = sourceOf(source);
     const draft = {
@@ -130,9 +133,17 @@ export function createModels({ folder, ask, store, give, handed, web = fetch, he
     const other = others.find((one) => one.source_ref.git_url !== source || one.source_ref.subpath !== file);
     if (other) throw new Refusal(`there is already a model ${name}, from ${other.source_ref.git_url}, ${other.source_ref.subpath}`);
     if (kept.some((one) => one.name === name && one.spec.sha256 === sha256)) return { ...said, status: 'kept' };
+    // The store would take it, and leave it out of every list.
+    const there = await ask(STORE, 'read', { item: said.item, fields: ['retired_at', 'forgotten_at'] }, { timeout: 10_000 }).catch((problem) => {
+      if (problem instanceof Refusal) return {}; // there is none
+      throw new Refusal(`Mind Palace does not answer, and nothing was added: ${problem.message}`);
+    });
+    if (there.forgotten_at) throw new Refusal('Max had this model forgotten, and the store never takes it again under this name');
+    if (there.retired_at) throw new Refusal(`Max retired this model. Bring it back first: ./aul.sh ask mind-palace retire '{"item":"${said.item}","retired":false}'`);
     const before = waiting.find((one) => one.name === name);
     if (before?.draft.spec.sha256 !== sha256) fs.rmSync(at(name, 'part'), { force: true });
-    if (free() < bytes * COPIES) throw new Refusal(`there is no room: it needs ${(bytes * COPIES / GB).toFixed(1)} GB free for an hour, and ${(bytes / GB * 2).toFixed(1)} GB after that`);
+    const needed = COPIES * waiting.filter((one) => one.name !== name).reduce((sum, one) => sum + one.draft.spec.bytes, bytes);
+    if (free() < needed) throw new Refusal(`there is no room: with what is still on its way, it needs ${(needed / GB).toFixed(1)} GB free for an hour`);
     note({ name, draft, operation, tries: 0 });
     return { ...said, status: 'fetching' };
   }
@@ -153,10 +164,10 @@ export function createModels({ folder, ask, store, give, handed, web = fetch, he
           const to = answer.headers.get('location');
           if (answer.status < 300 || answer.status > 399 || !to) break;
           const next = new URL(to, address);
-          if (hop === 5 || next.protocol !== 'https:' || next.port || !(next.hostname === 'huggingface.co' || next.hostname.endsWith('.hf.co'))) throw new Wrong(`Hugging Face sent it on to ${next.host}, where it may not go`);
+          if (hop === 5 || next.protocol !== 'https:' || next.port || !(next.hostname === 'huggingface.co' || next.hostname.endsWith('.hf.co'))) throw new Error(`Hugging Face sent it on to ${next.host}, where it may not go`);
           address = next.href;
         }
-        if (answer.status >= 400 && answer.status < 500 && answer.status !== 429) throw new Wrong(`the download was refused: status ${answer.status}`);
+        if (answer.status >= 400 && answer.status < 500 && answer.status !== 429) throw new Error(`the download was refused: status ${answer.status}`);
         if (![200, 206].includes(answer.status)) throw new Error(`the download failed: status ${answer.status}`);
         const to = await fs.promises.open(part, answer.status === 206 ? 'a' : 'w');
         try {
@@ -186,46 +197,65 @@ export function createModels({ folder, ask, store, give, handed, web = fetch, he
   }
 
   async function bring(one) {
+    const before = here(one.name);
+    /** Its note, unless Max has added another version meanwhile. */
+    const current = () => wanted().find(({ name, draft }) => name === one.name && draft.spec.sha256 === one.draft.spec.sha256);
+    const drop = (kind) => fs.rmSync(at(one.name, kind), { force: true });
     try {
       await download(one);
+      await models(); // the file is not copied for a store that doesn't answer
       await keep(one);
-      for (const kind of ['json', 'part']) fs.rmSync(at(one.name, kind), { force: true });
+      if (current()) drop('json');
+      drop('part');
     } catch (problem) {
+      const noted = current();
+      if (!noted) return drop('part'); // it is of the older version
       if (problem instanceof Halted) return;
-      const wrong = problem instanceof Wrong || problem instanceof Refusal;
-      const tries = one.tries + (wrong ? 1 : 0);
-      if (problem instanceof Wrong || tries >= TRIES) fs.rmSync(at(one.name, 'part'), { force: true });
-      // It may have been added again meanwhile.
-      const now = wanted().find(({ name }) => name === one.name);
-      if (now?.operation === one.operation) note({ ...one, tries, problem: [problem.message, problem.cause?.message].filter(Boolean).join(': ').slice(0, 300) });
+      if (problem instanceof Wrong) drop('part');
+      const tries = noted.tries + (problem instanceof Wrong ? 1 : 0);
+      const times = here(one.name) > before || problem instanceof Wrong ? 0 : (noted.times ?? 0) + 1;
+      note({ ...noted, tries, times, next: times && now() + later(times, 1, 60), problem: [problem.message, problem.cause?.message].filter(Boolean).join(': ').slice(0, 300) });
     }
+  }
+
+  async function hand({ name, spec: { format, sha256 }, db_address: item }) {
+    const { contents } = await ask(STORE, 'read', { item, file: `model.${format}` }, { timeout: LONG });
+    if (contents?.file?.sha256 !== sha256) throw new Refusal('the store gave another file for it');
+    // A new ID each time: it may have been loaded, and taken away, before.
+    return ask(SERVER, 'load', { name, sha256, format, file: handed(contents) }, { operation: crypto.randomUUID(), timeout: LONG });
   }
 
   /** The server has what the store has. Nothing is taken away unless the store answers. */
   async function level() {
-    const kept = await models();
+    const kept = (await models()).sort((a, b) => (a.db_address < b.db_address ? -1 : 1));
     const { held: loaded, formats } = await ask(SERVER, 'models');
     for (const { name } of loaded.filter((one) => !kept.some(({ name: other }) => other === one.name))) {
       await ask(SERVER, 'unload', { name }, { operation: crypto.randomUUID(), timeout: 60_000 });
     }
-    for (const [name, { sha256, when }] of refused) if (when + AGAIN < Date.now() || !kept.some((one) => one.name === name && one.spec.sha256 === sha256)) refused.delete(name);
-    mismatched = kept.filter((one) => !formats.includes(one.spec.format)).map(({ name, spec }) => ({ name, why: `the server loads ${formats.join(' and ')}, and not ${spec.format}` }));
-    for (const { name, spec: { format, sha256 }, db_address: item } of kept) {
+    for (const [item, { sha256 }] of refused) if (!kept.some((one) => one.db_address === item && one.spec.sha256 === sha256)) refused.delete(item);
+    const first = (one) => kept.find(({ name }) => name === one.name) === one;
+    mismatched = kept.flatMap((one) => {
+      if (!first(one)) return [{ name: one.name, why: `${kept.find(({ name }) => name === one.name).db_address} has the same name` }];
+      return formats.includes(one.spec.format) ? [] : [{ name: one.name, why: `the server loads ${formats.join(' and ')}, and not ${one.spec.format}` }];
+    });
+    for (const one of kept) {
+      const { name, spec: { format, sha256 }, db_address: item } = one;
+      const before = refused.get(item);
       if (held()) return;
-      if (!formats.includes(format) || refused.has(name) || loaded.some((one) => one.name === name && one.sha256 === sha256)) continue;
-      const { contents } = await ask(STORE, 'read', { item, file: `model.${format}` }, { timeout: LONG });
-      if (contents?.file?.sha256 !== sha256) throw new Error(`the store gave another file for ${name}`);
+      if (!first(one) || !formats.includes(format) || before?.next > now() || loaded.some((other) => other.name === name && other.sha256 === sha256)) continue;
+      const failed = (why, times) => refused.set(item, { name, sha256, why, times, next: times ? now() + later(times, 5, 1440) : Infinity });
       try {
-        // A new ID each time: it may have been loaded, and taken away, before.
-        await ask(SERVER, 'load', { name, sha256, format, file: handed(contents) }, { operation: crypto.randomUUID(), timeout: LONG });
+        const { cannot } = await hand(one) ?? {};
+        if (cannot) failed(cannot, 0); // it would say the same again
+        else refused.delete(item);
       } catch (problem) {
-        if (!(problem instanceof Refusal)) throw problem;
-        refused.set(name, { sha256, why: problem.message, when: Date.now() });
+        failed(problem.message, (before?.times ?? 0) + 1);
+        if (!(problem instanceof Refusal)) throw problem; // no answer: the next one would wait as long
       }
     }
   }
 
-  async function levelled() {
+  async function levelNow() {
     try {
       if (!held()) await level();
       trouble = '';
@@ -233,25 +263,27 @@ export function createModels({ folder, ask, store, give, handed, web = fetch, he
       trouble = problem.message;
     }
   }
+  const levelled = () => (levelling ??= levelNow().finally(() => { levelling = null; }));
 
   return {
     add,
     fetching: () => wanted().map(({ name, draft, tries, problem }) => ({ name, item: itemOf(draft.item_id), status: tries >= TRIES ? 'failed' : 'fetching', bytes: draft.spec.bytes, done: here(name), ...(problem && { problem }) })),
-    notLoaded: () => [...mismatched, ...[...refused].map(([name, { why }]) => ({ name, why }))],
+    notLoaded: () => [...mismatched, ...[...refused.values()].map(({ name, why }) => ({ name, why }))],
     trouble: () => trouble,
-    /** One round: what the server lacks, then what is still to be fetched. */
+    /** One round: what the server lacks, then what is still to be fetched. During a long download, other rounds level only. */
     async work() {
-      if (busy) return;
-      busy = true;
+      await levelled();
+      if (downloading) return;
+      downloading = true;
       try {
-        await levelled();
-        for (const one of wanted()) {
-          if (held() || one.tries >= TRIES) continue;
+        for (const { name } of wanted()) {
+          const one = wanted().find((other) => other.name === name); // as it is now: a download before it may have taken hours
+          if (!one || held() || one.tries >= TRIES || one.next > now()) continue;
           await bring(one);
           await levelled();
         }
       } finally {
-        busy = false;
+        downloading = false;
       }
     },
   };

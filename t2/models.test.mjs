@@ -13,12 +13,13 @@ import { Refusal } from './t2.mjs';
 const COMMIT = 'a'.repeat(40);
 const WEIGHTS = crypto.randomBytes(300_000);
 const sha = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
+const HOUR = 3_600_000;
 const PAGE = 'https://huggingface.co/Qwen/Tiny-GGUF/blob/main/Tiny-Q4_K_M.gguf';
 
 /** Hugging Face, the store and the reasoner, as far as they are asked here. */
 function bed(change = {}) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'models-'));
-  const world = { down: false, cut: 0, ranges: [], fetched: [], held: new Map(), loaded: new Map(), loads: 0, formats: ['gguf'], sent: WEIGHTS, to: 'https://us.cdn.hf.co/x?key=1', free: 1e15 };
+  const world = { down: false, cut: 0, ranges: [], fetched: [], held: new Map(), loaded: new Map(), loads: 0, formats: ['gguf'], sent: WEIGHTS, to: 'https://us.cdn.hf.co/x?key=1', free: 1e15, now: 1e12, storeSays: '', broken: new Set() };
   const file = { rfilename: 'Tiny-Q4_K_M.gguf', size: WEIGHTS.length, lfs: { sha256: sha(WEIGHTS), size: WEIGHTS.length } };
   const about = { sha: COMMIT, gated: false, private: false, cardData: { license: 'apache-2.0' }, gguf: { architecture: 'qwen3', context_length: 40960 }, siblings: [{ rfilename: 'README.md', size: 1 }, file], ...change };
   const web = async (address, { headers = {} } = {}) => {
@@ -27,6 +28,8 @@ function bed(change = {}) {
     if (url.pathname.startsWith('/api/')) return about.missing ? new Response('{}', { status: 401 }) : Response.json(about);
     if (url.hostname === 'huggingface.co') return new Response(null, { status: 302, headers: { location: world.to } });
     world.ranges.push(headers.range ?? '');
+    if (world.status) return new Response('', { status: world.status });
+    await world.wait;
     const from = Number(/^bytes=(\d+)-$/.exec(headers.range ?? '')?.[1] ?? 0);
     const rest = world.sent.subarray(from);
     const cut = world.cut;
@@ -48,18 +51,26 @@ function bed(change = {}) {
       if (action === 'unload') return void world.loaded.delete(args.name) ?? {};
       world.loads += 1;
       if (world.refuses) throw new Refusal(world.refuses);
+      if (world.cannot) return { name: args.name, cannot: world.cannot };
       return void world.loaded.set(args.name, args.sha256) ?? {};
     }
+    if (world.storeSays) throw new Refusal(world.storeSays);
     if (action === 'find') return { found: [...world.held.values()].slice(args.skip, args.skip + args.limit) };
+    if (action === 'read' && !args.file) {
+      if (!world.about) throw new Refusal('the store has no such item');
+      return world.about;
+    }
+    if (world.broken.has(args.item)) throw new Refusal('it has no file model.gguf');
     if (action === 'read') return { contents: { file: { sha256: world.held.get(args.item).metadata.content_digest.slice(7), bytes: WEIGHTS.length, type: 'x' } } };
     const [key] = Object.keys(args).filter((one) => one.startsWith('file:'));
     world.saved = { key, bytes: fs.readFileSync(args[key]) };
+    if (world.saving) await world.saving();
     world.held.set(args.item, { item: args.item, metadata: args.metadata, created_at: '2027-01-01T00:00:00.000Z' });
     return { item: args.item };
   };
   const store = createStore({ ask, give: async (one) => one, work: folder });
-  const make = (more) => createModels({ folder, ask, store, web, give: async (one) => one, handed: (reference) => reference, free: () => world.free, most: 1e6, ...more });
-  return { world, folder, store, make, models: make(), left: () => fs.readdirSync(folder) };
+  const make = (more) => createModels({ folder, ask, store, web, give: async (one) => one, handed: (reference) => reference, free: () => world.free, now: () => world.now, most: 1e6, ...more });
+  return { world, about, folder, store, make, models: make(), left: () => fs.readdirSync(folder) };
 }
 
 const add = (models, git_url = PAGE) => models.add({ git_url }, 'op-1');
@@ -217,9 +228,10 @@ test('if the store does not answer, nothing is taken away', async () => {
 
 test('what the server can not load stays in the store, with the reason, and is not handed over again each minute', async () => {
   const { models, world } = bed();
-  world.refuses = 'unknown architecture';
+  world.cannot = 'unknown architecture';
   await add(models);
   await models.work();
+  world.now += 30 * 86_400_000;
   await models.work();
   assert.deepEqual([world.loads, world.held.size], [1, 1]);
   assert.deepEqual(models.notLoaded(), [{ name: 'tiny-q4_k_m', why: 'unknown architecture' }]);
@@ -238,6 +250,123 @@ test('a store that is away does not cost a download', async () => {
   for (let i = 0; i < 5; i += 1) await models.work();
   assert.equal(models.fetching()[0].status, 'fetching');
   world.down = false;
+  for (const said of ['halted', 'the store does not answer', 'busy']) {
+    world.storeSays = said;
+    for (let i = 0; i < 5; i += 1) { world.now += HOUR; await models.work(); }
+    assert.deepEqual([models.fetching()[0].status, models.fetching()[0].done], ['fetching', WEIGHTS.length], said);
+  }
+  world.storeSays = '';
+  world.now += HOUR;
   await models.work();
   assert.deepEqual([world.held.size, world.ranges.length], [1, 1]);
+});
+
+test('what fails again and again is tried less and less often', async () => {
+  const { models, world } = bed();
+  world.status = 403;
+  await add(models);
+  for (let i = 0; i < 24 * 60; i += 1) { world.now += 60_000; await models.work(); }
+  assert.ok(world.ranges.length > 20 && world.ranges.length < 35, `${world.ranges.length} times in a day`);
+  world.status = 0;
+  world.now += HOUR;
+  await models.work();
+  world.refuses = 'no room to hand over a file';
+  world.loaded.clear();
+  world.loads = 0;
+  for (let i = 0; i < 24 * 60; i += 1) { world.now += 60_000; await models.work(); }
+  assert.ok(world.loads > 3 && world.loads < 12, `${world.loads} loads in a day`);
+  world.refuses = '';
+  world.now += 24 * HOUR;
+  await models.work();
+  assert.equal(world.loaded.size, 1);
+});
+
+test('a refused request does not cost the part that is here', async () => {
+  const { models, world } = bed();
+  world.cut = 100_000;
+  await add(models);
+  await models.work();
+  world.status = 403;
+  for (let i = 0; i < 5; i += 1) { world.now += HOUR; await models.work(); }
+  assert.deepEqual([models.fetching()[0].done, models.fetching()[0].status], [100_000, 'fetching']);
+});
+
+test('a retired or forgotten model is not downloaded in vain', async () => {
+  const { models, world } = bed();
+  world.about = { retired_at: 'x', forgotten_at: null };
+  await assert.rejects(add(models), /retire.*"retired":false/);
+  world.about = { retired_at: 'x', forgotten_at: 'x' };
+  await assert.rejects(add(models), /forgotten/);
+  world.about = { retired_at: null, forgotten_at: null };
+  assert.equal((await add(models)).status, 'fetching');
+});
+
+test('a newer version that is added while the older one is saved comes too', async () => {
+  const { models, world, about } = bed();
+  const newer = Buffer.from(WEIGHTS).reverse();
+  await add(models);
+  world.saving = async () => {
+    world.saving = null;
+    Object.assign(about.siblings[1].lfs, { sha256: sha(newer) });
+    await models.add({ git_url: PAGE }, 'op-2');
+    world.sent = newer;
+  };
+  await models.work();
+  assert.equal(models.fetching().length, 1);
+  await models.work();
+  assert.deepEqual([models.fetching(), [...world.loaded.values()]], [[], [sha(newer)]]);
+});
+
+test('one broken model does not keep the others from the server, and is named', async () => {
+  const { models, world } = bed();
+  await add(models);
+  await models.work();
+  const [first] = world.held.values();
+  const other = structuredClone(first);
+  other.item = other.item.replace('tiny', 'broken');
+  Object.assign(other.metadata.draft, { name: 'broken', item_id: other.metadata.draft.item_id.replace('tiny', 'broken') });
+  world.held = new Map([[other.item, other], [first.item, first]]);
+  world.broken.add(other.item);
+  world.loaded.clear();
+  await models.work();
+  assert.deepEqual([[...world.loaded.keys()], models.notLoaded()], [['tiny-q4_k_m'], [{ name: 'broken', why: 'it has no file model.gguf' }]]);
+});
+
+test('two models of one name do not push each other out', async () => {
+  const { models, world } = bed();
+  await add(models);
+  await models.work();
+  const [first] = world.held.values();
+  const other = structuredClone(first);
+  other.item = other.item.replace('qwen', 'zebra');
+  Object.assign(other.metadata, { content_digest: `sha256:${'b'.repeat(64)}` });
+  Object.assign(other.metadata.draft.spec, { sha256: 'b'.repeat(64) });
+  world.held.set(other.item, other);
+  const before = world.loads;
+  for (let i = 0; i < 4; i += 1) await models.work();
+  assert.equal(world.loads, before);
+  assert.match(models.notLoaded()[0].why, /same name/);
+});
+
+test('while one model is downloaded, a retired one is taken away', async () => {
+  const { models, world } = bed();
+  world.loaded.set('old', 'b'.repeat(64));
+  let go;
+  world.wait = new Promise((done) => { go = done; });
+  await add(models);
+  const long = models.work();
+  while (!world.ranges.length) await new Promise(setImmediate);
+  world.loaded.set('older', 'b'.repeat(64));
+  await models.work();
+  assert.equal(world.loaded.size, 0);
+  go();
+  await long;
+  assert.equal(world.held.size, 1);
+});
+
+test('models that wait for their download count against the room that is left', async () => {
+  const { models, world } = bed({ siblings: ['One.gguf', 'Two.gguf'].map((rfilename) => ({ rfilename, size: 1000, lfs: { sha256: 'b'.repeat(64), size: 1000 } })) });
+  world.free = 11_000;
+  await add(models, PAGE.replace('Tiny-Q4_K_M', 'One'));
+  await assert.rejects(add(models, PAGE.replace('Tiny-Q4_K_M', 'Two')), /room/);
 });

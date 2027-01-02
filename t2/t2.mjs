@@ -454,6 +454,9 @@ export class Node {
   /** True while a question of this node would only wait: it is halted, or T2 is away. */
   get held() { return this.#held; }
 
+  /** False when Authority has made it passive or off: it may ask nobody, and starts no work. */
+  get active() { return this.#level === "active"; }
+
   #post() {
     if (this.#stops.has("clock")) return;
     const waiting = this.#outbox.filter((one) => one.asks && this.#held);

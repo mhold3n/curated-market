@@ -30,7 +30,7 @@ const catalogNow = () => createSupplyCatalog({
 const MODELS = '/journal/models';
 fs.mkdirSync(MODELS, { recursive: true });
 const models = createModels({
-  folder: MODELS, ask, store, held: () => node.held, most: Number(process.env.MARKET_MODEL_GB || 40) * 1e9,
+  folder: MODELS, ask, store, held: () => node.held || !node.active, most: Math.min(Number(process.env.MARKET_MODEL_GB || 40), 45) * 1e9,
   give: async (file) => new File(file, 'application/octet-stream'),
   handed: ({ file: { sha256, type } }) => new File(path.join('/in/mind-palace', sha256), type),
   free: () => { const { bavail, bsize } = fs.statfsSync(MODELS); return bavail * bsize; },
