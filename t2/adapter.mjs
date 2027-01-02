@@ -44,8 +44,10 @@ class Market extends Node {
     if (why) throw new Refusal(why);
     const given = ['ref', 'subpath'].find((name) => args[name] !== undefined && (typeof args[name] !== 'string' || args[name].startsWith('-')));
     if (given) throw new Refusal(`${given} is not usable`);
+    // The kit compares two operations by their IDs, and a hash of one hides it.
+    const source_id = kit ? sourceOf(git_url).slice(0, -9) : sourceOf(git_url);
     const entry = {
-      source_id: sourceOf(git_url), git_url, enabled: true, submitted_by: operation, submitted_at: new Date().toISOString(),
+      source_id, git_url, enabled: true, submitted_by: operation, submitted_at: new Date().toISOString(),
       ...(args.ref ? { requested_ref: args.ref } : {}), ...(args.subpath ? { subpath_filters: [args.subpath] } : {}),
     };
     try {
