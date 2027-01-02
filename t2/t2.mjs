@@ -13,6 +13,8 @@ const MOST_ANSWER = 16 * 1024 ** 2;
 const AT_ONCE = 16;
 const LONGEST_ID = 200;
 const MOST_PAD = 2_000_000;
+const EVENT = /^[a-z][a-z0-9_.-]{0,99}$/;
+const EVENT_BYTES = 8192;
 const KEPT = 30 * 24 * 3600; // seconds an outcome is kept
 const MOST_HANDED = 4 * 1024 ** 3; // bytes in this node's volume
 const HANDED = Number(process.env.T2_HANDED_SECONDS ?? 3600);
@@ -271,6 +273,30 @@ export class Node {
     }
   }
 
+  /** Writes what happened in the log of events, on the next cycle. It may be lost if NATS is away. */
+  tell(event, about = {}, { run = "" } = {}) {
+    if (!EVENT.test(event)) throw new Error("an event's name is small letters, digits, dots, - and _, at most 100");
+    if (Buffer.byteLength(JSON.stringify(about)) > EVENT_BYTES) throw new Error(`what an event is about is at most ${EVENT_BYTES} bytes`);
+    this.#outbox.push({ priority: 5, subject: `event.told.${this.name}`, body: { event, about, run_id: run || this.run_ } });
+  }
+
+  /** What was told since that number, oldest first and at most 50. Keep the last number you have dealt with. */
+  async events(after = 0) {
+    const found = [];
+    while (found.length < 50) {
+      const reply = await this.#nc.request("global.events", JSON.stringify({ seq: after + 1, next_by_subj: ">" }), { timeout: 2000 });
+      if (reply.headers?.code === 404) break;
+      const [, bus, node] = (reply.headers?.get("Nats-Subject") ?? "").split(".");
+      if (!node) throw new Error("unexpected answer from the log of events");
+      after = Number(reply.headers.get("Nats-Sequence"));
+      try {
+        const { event, about } = JSON.parse(reply.string());
+        if (typeof event === "string" && about && typeof about === "object" && !Array.isArray(about)) found.push({ number: after, bus, node, event, about, at: reply.headers.get("Nats-Time-Stamp") });
+      } catch { /* not an event */ }
+    }
+    return found;
+  }
+
   async #handOver(said, reader) {
     const sent = {};
     for (const [key, value] of Object.entries(said)) sent[key] = value instanceof File ? await give(value.path, reader, value.type) : value;
@@ -425,12 +451,15 @@ export class Node {
 
   get #held() { return this.#halts.size > 0 || this.#stops.size > 0; }
 
+  /** True while a question of this node would only wait: it is halted, or T2 is away. */
+  get held() { return this.#held; }
+
   #post() {
     if (this.#stops.has("clock")) return;
     const waiting = this.#outbox.filter((one) => one.asks && this.#held);
     const going = this.#outbox.filter((one) => !waiting.includes(one));
     this.#outbox = waiting;
-    for (const { subject, body } of going) this.#send(subject, 4, body);
+    for (const { subject, body, priority = 4 } of going) this.#send(subject, priority, body);
   }
 
   #publishState() {
