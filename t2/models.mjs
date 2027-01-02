@@ -132,7 +132,10 @@ export function createModels({ folder, ask, store, give, handed, web = fetch, he
     const others = [...kept, ...waiting.map((one) => one.draft)].filter((one) => one.name === name);
     const other = others.find((one) => one.source_ref.git_url !== source || one.source_ref.subpath !== file);
     if (other) throw new Refusal(`there is already a model ${name}, from ${other.source_ref.git_url}, ${other.source_ref.subpath}`);
-    if (kept.some((one) => one.name === name && one.spec.sha256 === sha256)) return { ...said, status: 'kept' };
+    if (kept.some((one) => one.name === name && one.spec.sha256 === sha256)) {
+      refused.delete(said.item); // so the server is given it once more
+      return { ...said, status: 'kept' };
+    }
     // The store would take it, and leave it out of every list.
     const there = await ask(STORE, 'read', { item: said.item, fields: ['retired_at', 'forgotten_at'] }, { timeout: 10_000 }).catch((problem) => {
       if (problem instanceof Refusal) return {}; // there is none

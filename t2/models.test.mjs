@@ -235,6 +235,10 @@ test('what the server can not load stays in the store, with the reason, and is n
   await models.work();
   assert.deepEqual([world.loads, world.held.size], [1, 1]);
   assert.deepEqual(models.notLoaded(), [{ name: 'tiny-q4_k_m', why: 'unknown architecture' }]);
+  world.cannot = '';
+  assert.equal((await add(models)).status, 'kept'); // adding it again is how Max has it tried once more
+  await models.work();
+  assert.equal(world.loaded.size, 1);
   const other = bed();
   other.world.formats = ['safetensors'];
   await add(other.models);
