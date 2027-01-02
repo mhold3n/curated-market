@@ -2,4 +2,5 @@ services:
   market:
     image: aul/market-t2
     environment: { MARKET_HOSTS: "${MARKET_HOSTS:-}" }
+    mem_limit: 1g  # what it reads comes from strangers
     networks: [outside]

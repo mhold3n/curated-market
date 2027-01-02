@@ -5,7 +5,7 @@ bus = "find"
 sends = ["service_asked"]  # Mind Palace, where packages are kept
 
 [answers.list]
-who = ["shell", "scheduler", "orchestration", "library", "research", "max"]
+who = ["shell", "scheduler", "orchestration", "library", "research", "automation", "max"]
 example = {}
 
 # Only Max lets a package in.

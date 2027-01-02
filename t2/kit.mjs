@@ -10,7 +10,7 @@ export async function ask(_to, action, args) {
   const held = fs.existsSync(KEPT) ? JSON.parse(fs.readFileSync(KEPT, 'utf8')) : [];
   if (action === 'find') return { found: held.slice(args.skip, args.skip + args.limit) };
   const rest = held.filter((one) => one.item !== args.item);
-  fs.writeFileSync(KEPT, JSON.stringify([...rest, { item: args.item, metadata: args.metadata }]));
+  fs.writeFileSync(KEPT, JSON.stringify([...rest, { item: args.item, metadata: args.metadata, created_at: '2027-01-01T00:00:00.000Z' }]));
   return { item: args.item };
 }
 

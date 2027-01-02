@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { createGitRunner, createSupplyCatalog } from '../lib/supply-catalog/index.mjs';
+import { createSupplyCatalog } from '../lib/supply-catalog/index.mjs';
+import { createGit } from './git.mjs';
 import { createStore } from './store.mjs';
 
 const URL = 'https://example.com/someone/tools.git';
@@ -22,17 +23,19 @@ function bed() {
   git(repository, 'commit', '-qm', 'one');
   const held = new Map();
   const saves = [];
+  const asked = [];
   const ask = async (_to, action, args, { operation } = {}) => {
     if (bed.down) throw new Error('the store does not answer');
+    asked.push(action);
     if (action === 'find') return { found: [...held.values()].slice(args.skip, args.skip + args.limit) };
     saves.push({ operation, args });
-    held.set(args.item, { item: args.item, metadata: args.metadata });
+    held.set(args.item, { item: args.item, metadata: args.metadata, created_at: '2027-01-01T00:00:00.000Z' });
     return { item: args.item };
   };
   const store = createStore({ ask, give: async (file) => ({ bytes: fs.statSync(file).size }), work: top });
-  const catalog = createSupplyCatalog({ adapter: store, gitRunner: createGitRunner({ resolveTransportUrl: () => repository }) });
+  const catalog = createSupplyCatalog({ adapter: store, gitRunner: createGit({ home: top, protocol: 'file', seconds: 60, resolveTransportUrl: () => repository }) });
   const add = (operation = 'op-1') => catalog.onboardSource({ source_id: 'tools', git_url: URL, enabled: true, submitted_by: operation, submitted_at: new Date().toISOString() });
-  return { repository, skill, held, saves, catalog, store, add };
+  return { asked, repository, skill, held, saves, catalog, store, add };
 }
 
 test('a package of a repository is in the store, with its text and files, and on the list', async () => {
@@ -68,4 +71,34 @@ test('a store that is down is said, and a package is not taken from outside its 
   bed.down = false;
   const top = fs.mkdtempSync(path.join(os.tmpdir(), 'market-out-'));
   await assert.rejects(store.install({ item: { item_id: 'a/skill/b', source_ref: { subpath: '../..' } }, source_snapshot_path_or_ref: top, requested_by: 'x' }), /has no/);
+});
+
+test('one package that is wrong keeps all of them out', async () => {
+  const { add, saves, repository } = bed();
+  for (const wrong of [{ kind: 'runtime', slug: 'zz', name: 'zz', description: 'x', subpath: '.', spec: { nothing: 1 } },
+    { kind: 'skill', slug: 'gone', name: 'gone', description: 'x', subpath: 'not/there', spec: { entrypoint: 'SKILL.md' } }]) {
+    fs.writeFileSync(path.join(repository, 'curated-market.json'), JSON.stringify({ items: [wrong] }));
+    git(repository, 'add', '-A');
+    git(repository, 'commit', '-qm', 'wrong');
+    await assert.rejects(add(), (problem) => problem.name === 'CatalogError', JSON.stringify(wrong));
+    assert.equal(saves.length, 0);
+  }
+});
+
+test('many packages are saved after one look at the list, and asking again asks for the same', async () => {
+  const { add, saves, asked, held, repository } = bed();
+  for (let i = 0; i < 17; i += 1) {
+    fs.mkdirSync(path.join(repository, 'skills', `s${i}`));
+    fs.writeFileSync(path.join(repository, 'skills', `s${i}`, 'SKILL.md'), `---\nname: s${i}\ndescription: One of many.\n---\n`);
+  }
+  git(repository, 'add', '-A');
+  git(repository, 'commit', '-qm', 'many');
+  await add();
+  assert.equal(saves.length, 18);
+  assert.equal(asked.filter((action) => action === 'find').length, 1);
+  const first = JSON.stringify(saves[0]);
+  held.clear(); // its answer was lost
+  saves.length = 0;
+  await add();
+  assert.equal(JSON.stringify(saves[0]), first);
 });
